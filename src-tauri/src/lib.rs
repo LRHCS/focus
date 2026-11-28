@@ -474,6 +474,9 @@ fn check_icon_size(width: u32, height: u32, bytes: usize) -> Result<(), String> 
 fn set_app_icon(app: AppHandle, window: RgbaIcon, tray: RgbaIcon, ico: Vec<RgbaIcon>) -> Result<(), String> {
     for i in &ico {
         check_icon_size(i.width, i.height, i.rgba.len())?;
+        if i.width != i.height {
+            return Err("icon must be square".into());
+        }
     }
     match write_icon_file(&app, &ico) {
         Ok(path) => {
@@ -536,11 +539,8 @@ fn write_icon_file(app: &AppHandle, ico: &[RgbaIcon]) -> Result<std::path::PathB
 
 /// Point pinned Focus taskbar buttons at our icon file.
 fn update_pins(icon: &std::path::Path) {
-    let exe_name = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "focus.exe".into());
-    if let Err(e) = win::repoint_pinned_icons(&exe_name, &icon.display().to_string()) {
+    let Some(exe) = std::env::current_exe().ok().and_then(|p| std::fs::canonicalize(p).ok()) else { return };
+    if let Err(e) = win::repoint_pinned_icons(&exe, &icon.display().to_string()) {
         eprintln!("pinned icon: {e}");
     }
 }

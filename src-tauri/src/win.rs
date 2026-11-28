@@ -175,11 +175,11 @@ pub fn set_caption_color(hwnd: isize, rgb: u32) {
     };
 }
 
-/// Point every pinned taskbar shortcut for `exe_name` (e.g. "focus.exe") at
+/// Point every pinned taskbar shortcut whose target is exactly `exe` at
 /// `icon_path` and ask Explorer to redraw it. Pinned buttons always show their
 /// shortcut's icon, so this is how a pin follows the accent colour.
 /// Returns how many pins were changed.
-pub fn repoint_pinned_icons(exe_name: &str, icon_path: &str) -> windows::core::Result<usize> {
+pub fn repoint_pinned_icons(exe: &std::path::Path, icon_path: &str) -> windows::core::Result<usize> {
     use windows::core::{Interface, HSTRING, PCWSTR};
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READWRITE,
@@ -209,8 +209,8 @@ pub fn repoint_pinned_icons(exe_name: &str, icon_path: &str) -> windows::core::R
                 continue;
             }
             let target = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]);
-            let target_name = std::path::Path::new(&target).file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if !target_name.eq_ignore_ascii_case(exe_name) {
+            // Only pins of this very exe (full path), never another program called focus.exe.
+            if std::fs::canonicalize(&target).ok().as_deref() != Some(exe) {
                 continue;
             }
             let mut icon_buf = [0u16; 260];
