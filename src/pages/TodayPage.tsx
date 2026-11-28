@@ -56,7 +56,7 @@ export default function TodayPage({ onOpenReport }: { onOpenReport: (id: number)
         <div className="grid grid-cols-4 divide-x divide-line">
           <Readout label="Focus time" value={min(s.focusMs)} unit="min" sub={`${s.sessions} session${s.sessions === 1 ? "" : "s"}`} />
           <Readout label="Pomodoros" value={s.focusBlocksCompleted} sub="completed focus blocks" />
-          <Readout label="Switches / h" value={s.switchesPerHour.toFixed(1)} sub={`${s.switchCount} switches`} />
+          <Readout label="Distractions / h" value={s.distractionsPerHour.toFixed(1)} sub={`${s.distractionVisits} visits`} />
           <Readout label="Longest stretch" value={Math.round(s.longestLearningMs / 60_000)} unit="min" sub="uninterrupted Learning" />
         </div>
       </Panel>

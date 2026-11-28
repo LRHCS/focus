@@ -61,11 +61,13 @@ export type Summary = {
   /** Focus-time-weighted score of the sessions (null = nothing scored). */
   score: number | null;
   learning: number | null;
-  switches: number | null;
+  distractions: number | null;
+  deepFocus: number | null;
   blocks: number | null;
   learningMs: number;
-  switchCount: number;
-  switchesPerHour: number;
+  distractionVisits: number;
+  distractionsPerHour: number;
+  deepMs: number;
   returned: number;
   overrode: number;
   longestLearningMs: number;
@@ -106,7 +108,7 @@ export function summarize(list: SessionBundle[], cfg: ScoreConfig = DEFAULT_SCOR
   const scores = perSession.map((p) => p.score);
   const phaseSummaries = list.map((b) => summarizePhases(b.phases));
   const focusMs = scores.reduce((s, p) => s + p.focusMs, 0);
-  const switchCount = scores.reduce((s, p) => s + p.switchCount, 0);
+  const distractionVisits = scores.reduce((s, p) => s + p.distractionVisits, 0);
 
   const categoryMs: Record<Category, number> = { learning: 0, neutral: 0, distraction: 0, idle: 0 };
   for (const b of list) {
@@ -133,11 +135,13 @@ export function summarize(list: SessionBundle[], cfg: ScoreConfig = DEFAULT_SCOR
     focusBlocksCompleted: phaseSummaries.reduce((s, p) => s + p.focusBlocksCompleted, 0),
     score: weightedScore(scores),
     learning: weightedComponent(scores, (p) => p.learning),
-    switches: weightedComponent(scores, (p) => p.switches),
+    distractions: weightedComponent(scores, (p) => p.distractions),
+    deepFocus: weightedComponent(scores, (p) => p.deepFocus),
     blocks: weightedComponent(scores, (p) => p.blocks),
     learningMs: scores.reduce((s, p) => s + p.learningMs, 0),
-    switchCount,
-    switchesPerHour: focusMs > 0 ? switchCount / (focusMs / 3_600_000) : 0,
+    distractionVisits,
+    distractionsPerHour: focusMs > 0 ? distractionVisits / (focusMs / 3_600_000) : 0,
+    deepMs: scores.reduce((s, p) => s + p.deepMs, 0),
     returned: scores.reduce((s, p) => s + p.returned, 0),
     overrode: scores.reduce((s, p) => s + p.overrode, 0),
     longestLearningMs: Math.max(0, ...scores.map((p) => p.longestLearningMs)),

@@ -85,12 +85,14 @@ export default function MiniApp() {
               <span className="ml-1 text-[13px] text-muted">/100</span>
             </div>
           </div>
-          <div className="grid grid-cols-[auto_auto] gap-x-2 font-mono text-[11px] tabular-nums">
+          <div className="grid grid-cols-[auto_auto_auto_auto] gap-x-2 font-mono text-[11px] tabular-nums">
             <span className="text-muted">LEARN</span>
             <span>{result.score.learning}</span>
-            <span className="text-muted">SWITCH</span>
-            <span>{result.score.switches}</span>
-            <span className="text-muted">BLOCKS</span>
+            <span className="text-muted">DISTR</span>
+            <span>{result.score.distractions}</span>
+            <span className="text-muted">DEEP</span>
+            <span>{result.score.deepFocus}</span>
+            <span className="text-muted">BLOCK</span>
             <span>{result.score.blocks}</span>
           </div>
         </button>

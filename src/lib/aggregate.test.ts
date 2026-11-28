@@ -84,8 +84,8 @@ describe("summarize", () => {
 
   it("weights the day score by focus time", () => {
     const good = bundle(at(2026, 11, 28, 9), 30, [["Code.exe", "learning", null, 30]]); // 100
-    const meh = bundle(at(2026, 11, 28, 14), 10, [["notes.exe", "neutral", null, 10]]); // L 0, S 100, B 100 → 40
-    expect(summarize([good, meh]).score).toBe(Math.round((100 * 30 + 40 * 10) / 40)); // 85
+    const meh = bundle(at(2026, 11, 28, 14), 10, [["notes.exe", "neutral", null, 10]]); // L 0, D 100, W 100, B 100 → 50
+    expect(summarize([good, meh]).score).toBe(Math.round((100 * 30 + 50 * 10) / 40)); // 88
   });
 });
 

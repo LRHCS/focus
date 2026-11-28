@@ -3,35 +3,46 @@
  *
  * Computed over the FOCUS phases of a session only (breaks are ignored):
  *
- *   L  Learning share  = 100 · learning time / focus time      (idle counts as not learning)
- *   S  Switch rate     = 100 − 100 · switches per hour / 60      (clamped to 0..100)
- *   B  Blocks          = 100 − 10 · returned − 25 · overrode     (clamped to 0..100)
+ *   L  Learning share  = 100 · learning time / focus time            (idle counts as not learning)
+ *   D  Distractions    = 100 − 100 · distraction visits per hour / 12  (clamped to 0..100)
+ *   W  Deep focus      = 100 · Σ longest on-task stretch of each focus block / focus time
+ *                        (on-task = Learning or Neutral; a distraction, idle or pause ends it)
+ *   B  Blocks          = 100 − 10 · returned − 25 · overrode           (clamped to 0..100)
  *
- *   score = (wL·L + wS·S + wB·B) / (wL + wS + wB)              default weights 60 / 25 / 15
+ *   score = (wL·L + wD·D + wW·W + wB·B) / (wL + wD + wW + wB)      default weights 50 / 20 / 15 / 15
  *
- * A "switch" is a change of app/site in the foreground where the new one stays
- * at least 5 s (shorter blips don't count). All constants live in ScoreConfig
- * and can be changed in Settings.
+ * Switching between apps/sites is NOT penalised (a video in the browser + notes
+ * in Notion is normal). Only trips to something classified as Distraction count:
+ * a visit is a stay of at least 5 s, and distractions in a row are one visit.
+ * All constants live in ScoreConfig and can be changed in Settings.
  */
 import { activeMs, type BlockRow, type EventRow, type PhaseRow } from "./session";
 
 export type ScoreConfig = {
-  weights: { learning: number; switches: number; blocks: number };
-  /** This many switches per focus hour (or more) gives S = 0. */
-  switchesPerHourForZero: number;
+  weights: { learning: number; distractions: number; deepFocus: number; blocks: number };
+  /** This many distraction visits per focus hour (or more) gives D = 0. */
+  distractionsPerHourForZero: number;
   penaltyReturned: number;
   penaltyOverrode: number;
-  /** Visits shorter than this aren't switches (and don't break a Learning stretch). */
+  /** Visits shorter than this don't count (as a distraction, or as breaking a Learning stretch). */
   debounceSec: number;
 };
 
 export const DEFAULT_SCORE_CONFIG: ScoreConfig = {
-  weights: { learning: 60, switches: 25, blocks: 15 },
-  switchesPerHourForZero: 60,
+  weights: { learning: 50, distractions: 20, deepFocus: 15, blocks: 15 },
+  distractionsPerHourForZero: 12,
   penaltyReturned: 10,
   penaltyOverrode: 25,
   debounceSec: 5,
 };
+
+/** A saved config on top of the defaults. Configs saved before 1.1.5 had a switch weight; their weights are reset. */
+export function withDefaults(saved: Partial<ScoreConfig> | null): ScoreConfig {
+  const cfg = { ...DEFAULT_SCORE_CONFIG, ...saved };
+  const w = saved?.weights;
+  const complete = w && (["learning", "distractions", "deepFocus", "blocks"] as const).every((k) => typeof w[k] === "number");
+  return { ...cfg, weights: complete ? w : DEFAULT_SCORE_CONFIG.weights };
+}
 
 /** Sessions with less focus time than this get no score (too little data). */
 export const MIN_FOCUS_MS_FOR_SCORE = 60_000;
@@ -41,15 +52,18 @@ export type ScoreInput = { phases: PhaseRow[]; events: EventRow[]; blocks: Block
 export type ScoreBreakdown = {
   /** 0–100, or null if there wasn't enough focus time. */
   score: number | null;
-  /** The three components, 0–100. */
+  /** The four components, 0–100. */
   learning: number;
-  switches: number;
+  distractions: number;
+  deepFocus: number;
   blocks: number;
   // Raw inputs, so the UI can explain each component.
   focusMs: number;
   learningMs: number;
-  switchCount: number;
-  switchesPerHour: number;
+  distractionVisits: number;
+  distractionsPerHour: number;
+  /** Sum over focus blocks of each block's longest on-task stretch. */
+  deepMs: number;
   returned: number;
   overrode: number;
   longestLearningMs: number;
@@ -72,22 +86,23 @@ function eventsByFocusPhase(input: ScoreInput): EventRow[][] {
 }
 
 /**
- * Switches inside one focus phase. Idle isn't a place you switch to, and
- * visits shorter than the debounce don't count: A → (3 s B) → A is no switch.
+ * Trips to a Distraction inside one focus phase. Switching between other apps
+ * is free. A stay shorter than the debounce doesn't count, idle is ignored, and
+ * distractions right after each other (YouTube → Reddit) are one trip.
  */
-export function countSwitches(events: EventRow[], debounceMs: number): number {
-  type Visit = { target: string; ms: number };
-  const merge = (visits: Visit[]) =>
-    visits.reduce<Visit[]>((out, v) => {
+export function countDistractions(events: EventRow[], debounceMs: number): number {
+  // Runs of "distraction" / "not distraction", idle left out.
+  type Run = { distraction: boolean; ms: number };
+  const merge = (runs: Run[]) =>
+    runs.reduce<Run[]>((out, r) => {
       const last = out[out.length - 1];
-      if (last && last.target === v.target) last.ms += v.ms;
-      else out.push({ ...v });
+      if (last && last.distraction === r.distraction) last.ms += r.ms;
+      else out.push({ ...r });
       return out;
     }, []);
 
-  const visits = merge(events.filter((e) => e.category !== "idle").map((e) => ({ target: targetOf(e), ms: duration(e) })));
-  const real = merge(visits.filter((v) => v.ms >= debounceMs));
-  return Math.max(0, real.length - 1);
+  const runs = merge(events.filter((e) => e.category !== "idle").map((e) => ({ distraction: e.category === "distraction", ms: duration(e) })));
+  return merge(runs.filter((r) => r.ms >= debounceMs)).filter((r) => r.distraction).length;
 }
 
 /**
@@ -96,13 +111,27 @@ export function countSwitches(events: EventRow[], debounceMs: number): number {
  * a gap in the recording (pause) does.
  */
 export function longestLearning(events: EventRow[], debounceMs: number): number {
+  return longestStretch(events, debounceMs, (e) => e.category === "learning");
+}
+
+/**
+ * Longest on-task time inside one focus phase: Learning and Neutral (notes,
+ * files, …) both count, so switching between them never breaks it. A
+ * distraction, idle, or a pause does.
+ */
+export function longestOnTask(events: EventRow[], debounceMs: number): number {
+  return longestStretch(events, debounceMs, (e) => e.category === "learning" || e.category === "neutral");
+}
+
+/** Longest run of events that `counts`; other events break it once they last the debounce. */
+function longestStretch(events: EventRow[], debounceMs: number, counts: (e: EventRow) => boolean): number {
   let best = 0;
   let current = 0;
   let lastEnd: number | null = null;
   for (const e of events) {
     const gap = lastEnd === null ? 0 : e.started_at - lastEnd;
     if (gap > debounceMs) current = 0; // nothing recorded in between, e.g. paused
-    if (e.category === "learning") {
+    if (counts(e)) {
       current += duration(e);
       best = Math.max(best, current);
     } else if (duration(e) >= debounceMs) {
@@ -124,32 +153,36 @@ export function sessionScore(input: ScoreInput, cfg: ScoreConfig = DEFAULT_SCORE
     focusMs,
     phases.flat().filter((e) => e.category === "learning").reduce((sum, e) => sum + duration(e), 0),
   );
-  const switchCount = phases.reduce((sum, list) => sum + countSwitches(list, debounceMs), 0);
-  const switchesPerHour = focusMs > 0 ? switchCount / (focusMs / 3_600_000) : 0;
+  const distractionVisits = phases.reduce((sum, list) => sum + countDistractions(list, debounceMs), 0);
+  const distractionsPerHour = focusMs > 0 ? distractionVisits / (focusMs / 3_600_000) : 0;
+  const deepMs = Math.min(focusMs, phases.reduce((sum, list) => sum + longestOnTask(list, debounceMs), 0));
   const focusBlocks = input.blocks.filter((b) => b.phase_id === null || focusIds.has(b.phase_id));
   const returned = focusBlocks.filter((b) => b.outcome === "returned").length;
   const overrode = focusBlocks.filter((b) => b.outcome === "overrode").length;
 
   const learning = focusMs > 0 ? clamp((100 * learningMs) / focusMs) : 0;
-  const switches = clamp(100 - (100 * switchesPerHour) / cfg.switchesPerHourForZero);
+  const distractions = clamp(100 - (100 * distractionsPerHour) / cfg.distractionsPerHourForZero);
+  const deepFocus = focusMs > 0 ? clamp((100 * deepMs) / focusMs) : 0;
   const blocks = clamp(100 - cfg.penaltyReturned * returned - cfg.penaltyOverrode * overrode);
 
   const w = cfg.weights;
-  const wSum = w.learning + w.switches + w.blocks;
+  const wSum = w.learning + w.distractions + w.deepFocus + w.blocks;
   const score =
     focusMs < MIN_FOCUS_MS_FOR_SCORE || wSum <= 0
       ? null
-      : Math.round((w.learning * learning + w.switches * switches + w.blocks * blocks) / wSum);
+      : Math.round((w.learning * learning + w.distractions * distractions + w.deepFocus * deepFocus + w.blocks * blocks) / wSum);
 
   return {
     score,
     learning: Math.round(learning),
-    switches: Math.round(switches),
+    distractions: Math.round(distractions),
+    deepFocus: Math.round(deepFocus),
     blocks: Math.round(blocks),
     focusMs,
     learningMs,
-    switchCount,
-    switchesPerHour,
+    distractionVisits,
+    distractionsPerHour,
+    deepMs,
     returned,
     overrode,
     longestLearningMs: Math.max(0, ...phases.map((list) => longestLearning(list, debounceMs))),

@@ -44,18 +44,19 @@ Every session gets a score from 0 to 100, computed from its **focus phases only*
 | Component | Formula | Meaning |
 |---|---|---|
 | **L** Learning share | `100 · learning time / focus time` | Time on apps/sites classified as Learning. Idle time counts as *not* learning; paused time is excluded from focus time. |
-| **S** Switch rate | `100 − 100 · switches per focus hour / 60` (clamped 0–100) | A switch is a change of app/site where the new one stays **≥ 5 s**. Going idle isn't a switch, and different tabs of the same site are one place. |
+| **D** Distractions | `100 − 100 · distraction visits per focus hour / 12` (clamped 0–100) | A visit is a stay of **≥ 5 s** on an app/site classified as Distraction; distractions right after each other are one visit. Switching between other apps (video in the browser, notes in Notion) never counts. |
+| **W** Deep focus | `100 · Σ longest stretch of each focus block / focus time` | A stretch is unbroken time on Learning or Neutral apps; a distraction, going idle or pausing ends it. |
 | **B** Blocks | `100 − 10 · back-to-work − 25 · overrides` (clamped 0–100) | Block attempts during focus. |
 
 ```
-score = (60·L + 25·S + 15·B) / 100
+score = (50·L + 20·D + 15·W + 15·B) / 100
 ```
 
 - **Day score** = average of that day's session scores, weighted by focus time. A day runs from **04:00 to 04:00**, so late-night sessions count for the evening they started in.
 - Sessions with less than 1 minute of focus get no score.
-- All constants (weights, 60 switches/h, the 10/25 penalties, the 5 s threshold, the day start) can be changed in **Settings → Focus score**. Scores are always recomputed from the raw data, so a change also applies to past sessions.
-- Example: 50 min focus with 40 min Learning, 6 switches and one "back to work":
-  L = 80, S = 100 − 100·7.2/60 = 88, B = 90 → score = (60·80 + 25·88 + 15·90)/100 = **84**.
+- All constants (weights, 12 distractions/h, the 10/25 penalties, the 5 s threshold, the day start) can be changed in **Settings → Focus score**. Scores are always recomputed from the raw data, so a change also applies to past sessions.
+- Example: 50 min focus with 40 min Learning, 5 min notes, one 5-min visit to Discord in the middle (longest stretch 23 min) and one "back to work":
+  L = 80, D = 100 − 100·1.2/12 = 90, W = 100·23/50 = 46, B = 90 → score = (50·80 + 20·90 + 15·46 + 15·90)/100 = **78**.
 
 ## Chrome extension (website tracking)
 

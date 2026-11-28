@@ -70,7 +70,7 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
           <Readout label="Focus time" value={min(phases.focusMs)} unit="min" sub={`${min(phases.breakMs)} min breaks`} />
           <Readout label="Focus blocks" value={phases.focusBlocksCompleted} sub={`${phases.focusBlocksStarted} started`} />
           <Readout label="Longest stretch" value={min(score.longestLearningMs)} unit="min" sub="uninterrupted Learning" />
-          <Readout label="Switches / h" value={score.switchesPerHour.toFixed(1)} sub={`${score.switchCount} switches`} />
+          <Readout label="Distractions / h" value={score.distractionsPerHour.toFixed(1)} sub={`${score.distractionVisits} visits`} />
         </div>
       </Panel>
 
@@ -165,8 +165,8 @@ function BlockList({ items }: { items: ReturnType<typeof blockScores> }) {
               <span className="block h-full rounded-full bg-accent" style={{ width: `${score.score ?? 0}%` }} />
             </span>
           </span>
-          <span className="w-44 text-right font-mono text-[11px] tabular-nums text-muted">
-            L {score.learning} · S {score.switches} · B {score.blocks}
+          <span className="w-56 text-right font-mono text-[11px] tabular-nums text-muted" title="Learning · Distractions · Deep focus · Blocks">
+            L {score.learning} · D {score.distractions} · W {score.deepFocus} · B {score.blocks}
           </span>
           <span className="w-10 text-right font-mono text-[14px] tabular-nums">{score.score ?? "—"}</span>
           {!phase.completed && <span className="label text-faint">cut short</span>}

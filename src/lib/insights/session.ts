@@ -357,10 +357,11 @@ export function weakestComponent(ctx: SessionContext): Insight | null {
   const s = sessionScore(ctx.current, ctx.cfg);
   if (s.score === null) return null;
   const w = ctx.cfg.weights;
-  const sum = w.learning + w.switches + w.blocks;
+  const sum = w.learning + w.distractions + w.deepFocus + w.blocks;
   const lost = [
     { name: "Learning share", pts: (w.learning * (100 - s.learning)) / sum, tip: "Classify apps you use for studying as Learning, and keep other things for breaks." },
-    { name: "Switching", pts: (w.switches * (100 - s.switches)) / sum, tip: "Batch quick checks (chat, mail) into breaks instead of during focus." },
+    { name: "Distractions", pts: (w.distractions * (100 - s.distractions)) / sum, tip: "Batch quick checks (chat, mail, feeds) into breaks instead of during focus." },
+    { name: "Deep focus", pts: (w.deepFocus * (100 - s.deepFocus)) / sum, tip: "Leave chat, feeds and other distractions for the break, so each block stays one unbroken stretch." },
     { name: "Block attempts", pts: (w.blocks * (100 - s.blocks)) / sum, tip: "Remove the blocked apps from your taskbar / bookmarks bar for study days." },
   ].sort((a, b) => b.pts - a.pts);
   if (lost[0].pts < 5) return null;

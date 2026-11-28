@@ -664,10 +664,11 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
 fn valid_score_config(v: &serde_json::Value) -> bool {
     let num = |v: &serde_json::Value, key: &str, lo: f64, hi: f64| v.get(key).and_then(|x| x.as_f64()).is_some_and(|x| (lo..=hi).contains(&x));
     let Some(w) = v.get("weights") else { return false };
-    let weights_ok = ["learning", "switches", "blocks"].iter().all(|k| num(w, k, 0.0, 100.0))
-        && ["learning", "switches", "blocks"].iter().filter_map(|k| w.get(*k)?.as_f64()).sum::<f64>() > 0.0;
+    const WEIGHTS: [&str; 4] = ["learning", "distractions", "deepFocus", "blocks"];
+    let weights_ok = WEIGHTS.iter().all(|k| num(w, k, 0.0, 100.0))
+        && WEIGHTS.iter().filter_map(|k| w.get(*k)?.as_f64()).sum::<f64>() > 0.0;
     weights_ok
-        && num(v, "switchesPerHourForZero", 1.0, 600.0)
+        && num(v, "distractionsPerHourForZero", 1.0, 600.0)
         && num(v, "penaltyReturned", 0.0, 100.0)
         && num(v, "penaltyOverrode", 0.0, 100.0)
         && num(v, "debounceSec", 0.0, 60.0)
@@ -1150,11 +1151,11 @@ mod tests {
 
     #[test]
     fn score_config_is_validated() {
-        let ok = json!({ "weights": { "learning": 60, "switches": 25, "blocks": 15 },
-                         "switchesPerHourForZero": 60, "penaltyReturned": 10, "penaltyOverrode": 25, "debounceSec": 5 });
+        let ok = json!({ "weights": { "learning": 50, "distractions": 20, "deepFocus": 15, "blocks": 15 },
+                         "distractionsPerHourForZero": 12, "penaltyReturned": 10, "penaltyOverrode": 25, "debounceSec": 5 });
         assert!(check_setting("score_config", Some(&ok)).is_ok());
         let mut zero = ok.clone();
-        zero["weights"] = json!({ "learning": 0, "switches": 0, "blocks": 0 });
+        zero["weights"] = json!({ "learning": 0, "distractions": 0, "deepFocus": 0, "blocks": 0 });
         assert!(check_setting("score_config", Some(&zero)).is_err(), "weights can't all be 0");
         let mut neg = ok.clone();
         neg["penaltyReturned"] = json!(-5);

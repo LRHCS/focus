@@ -37,10 +37,11 @@ export function useTooltip() {
 // ---------- score ----------
 
 /** Big score + the three components, each with the raw numbers behind it. */
-export function ScorePanel({ s, title = "Focus score" }: { s: Pick<Summary, "score" | "learning" | "switches" | "blocks"> & { detail: ScoreDetail } ; title?: string }) {
+export function ScorePanel({ s, title = "Focus score" }: { s: Pick<Summary, "score" | "learning" | "distractions" | "deepFocus" | "blocks"> & { detail: ScoreDetail } ; title?: string }) {
   const rows: [string, number | null, string][] = [
     ["Learning share", s.learning, s.detail.learning],
-    ["Switch rate", s.switches, s.detail.switches],
+    ["Distractions", s.distractions, s.detail.distractions],
+    ["Deep focus", s.deepFocus, s.detail.deepFocus],
     ["Blocks", s.blocks, s.detail.blocks],
   ];
   return (
@@ -73,13 +74,15 @@ export function ScorePanel({ s, title = "Focus score" }: { s: Pick<Summary, "sco
   );
 }
 
-export type ScoreDetail = { learning: string; switches: string; blocks: string };
+export type ScoreDetail = { learning: string; distractions: string; deepFocus: string; blocks: string };
 
 /** Plain-language explanation of each component's raw inputs. */
-export function scoreDetail(s: Pick<ScoreBreakdown, "learningMs" | "focusMs" | "switchCount" | "switchesPerHour" | "returned" | "overrode">): ScoreDetail {
+export function scoreDetail(s: Pick<ScoreBreakdown, "learningMs" | "focusMs" | "distractionVisits" | "distractionsPerHour" | "deepMs" | "returned" | "overrode">): ScoreDetail {
   return {
     learning: `${formatDuration(s.learningMs)} of ${formatDuration(s.focusMs)} focus time on Learning`,
-    switches: `${s.switchCount} switches · ${s.switchesPerHour.toFixed(1)} per focus hour`,
+    distractions:
+      s.distractionVisits === 0 ? "No visits to distractions" : `${s.distractionVisits} visit${s.distractionVisits === 1 ? "" : "s"} to distractions · ${s.distractionsPerHour.toFixed(1)} per focus hour`,
+    deepFocus: `${formatDuration(s.deepMs)} of ${formatDuration(s.focusMs)} in each block's longest stretch without distractions`,
     blocks: s.returned + s.overrode === 0 ? "No block attempts" : `${s.returned} × back to work, ${s.overrode} × override`,
   };
 }

@@ -5,7 +5,7 @@ import { Copy, Download, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { Button, PageHeader, Section, Segmented, Select, Switch, TextInput, useConfirm } from "../components/ui";
 import { detectConfig, doneOption, notion, sourceName, type DoneMapping, type NotionConfig, type PropSchema } from "../lib/notion";
 import { addDays, dayKey, dayRange } from "../lib/aggregate";
-import { DEFAULT_SCORE_CONFIG, type ScoreConfig } from "../lib/score";
+import { DEFAULT_SCORE_CONFIG, withDefaults, type ScoreConfig } from "../lib/score";
 import { useScoreSettings, useSetting } from "../lib/settings";
 import { iconSvg, styledIconSvg, type IconStyle } from "../lib/icon";
 import { ACCENT_PRESETS, broadcastAccent, broadcastIconStyle, isHex, useAccent, useIconStyle } from "../lib/theme";
@@ -237,22 +237,22 @@ function ExtensionSettings() {
 /** The score constants, stored together as one setting. */
 function ScoreSettings() {
   const { value, save, error } = useSetting<ScoreConfig>("score_config", DEFAULT_SCORE_CONFIG);
-  const cfg = { ...DEFAULT_SCORE_CONFIG, ...value };
+  const cfg = withDefaults(value);
   const set = (patch: Partial<ScoreConfig>) => save({ ...cfg, ...patch });
   const setWeight = (k: keyof ScoreConfig["weights"], v: number) => set({ weights: { ...cfg.weights, [k]: v } });
   const isDefault = JSON.stringify(cfg) === JSON.stringify(DEFAULT_SCORE_CONFIG);
 
   return (
     <Rows>
-      <Row label="Weights" hint="Learning share · switch rate · blocks. Only their ratio matters." error={error}>
+      <Row label="Weights" hint="Learning share · distractions · deep focus · blocks. Only their ratio matters." error={error}>
         <span className="inline-flex items-center gap-2">
-          {(["learning", "switches", "blocks"] as const).map((k) => (
-            <ConfigNumber key={k} value={cfg.weights[k]} min={0} max={100} onSave={(v) => setWeight(k, v)} label={k} />
+          {(["learning", "distractions", "deepFocus", "blocks"] as const).map((k) => (
+            <ConfigNumber key={k} value={cfg.weights[k]} min={0} max={100} onSave={(v) => setWeight(k, v)} label={k === "deepFocus" ? "deep" : k} />
           ))}
         </span>
       </Row>
-      <Row label="Switches for a zero" hint="This many switches per focus hour (or more) gives the switch component 0.">
-        <ConfigNumber value={cfg.switchesPerHourForZero} min={1} max={600} onSave={(v) => set({ switchesPerHourForZero: v })} label="/h" />
+      <Row label="Distractions for a zero" hint="This many visits to Distraction apps/sites per focus hour (or more) gives the distraction component 0. Switching between other apps never counts.">
+        <ConfigNumber value={cfg.distractionsPerHourForZero} min={1} max={600} onSave={(v) => set({ distractionsPerHourForZero: v })} label="/h" />
       </Row>
       <Row label="Block penalties" hint="Points off the block component per “back to work” and per override.">
         <span className="inline-flex items-center gap-2">
@@ -260,10 +260,10 @@ function ScoreSettings() {
           <ConfigNumber value={cfg.penaltyOverrode} min={0} max={100} onSave={(v) => set({ penaltyOverrode: v })} label="override" />
         </span>
       </Row>
-      <Row label="Ignore switches shorter than" hint="Quick Alt+Tab glances below this don't count as a switch.">
+      <Row label="Ignore visits shorter than" hint="Quick glances below this don't count as a distraction or break a Learning stretch.">
         <ConfigNumber value={cfg.debounceSec} min={0} max={60} onSave={(v) => set({ debounceSec: v })} label="s" />
       </Row>
-      <Row label="Defaults" hint="60 / 25 / 15 · 60 per hour · 10 / 25 · 5 s">
+      <Row label="Defaults" hint="50 / 20 / 15 / 15 · 12 per hour · 10 / 25 · 5 s">
         <Button variant="secondary" disabled={isDefault} onClick={() => save(DEFAULT_SCORE_CONFIG)}>
           Reset
         </Button>

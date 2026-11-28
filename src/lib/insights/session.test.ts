@@ -163,7 +163,7 @@ describe("fatigue and weakestBlock", () => {
 describe("weakestComponent", () => {
   it("says which part of the score cost the most", () => {
     const r = weakestComponent(ctx([{ events: [["Code.exe", "learning", 10], ["notes.exe", "neutral", 15]] }]))!;
-    expect(r.title).toBe("Learning share cost you 36 points");
+    expect(r.title).toBe("Learning share cost you 30 points");
   });
 
   it("is null for a perfect session", () => {
