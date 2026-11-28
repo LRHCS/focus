@@ -1,117 +1,110 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Card } from "../components/ui";
+import { Copy, Eye, EyeOff, RefreshCw, Settings } from "lucide-react";
+import { Button, PageHeader, Section, Switch, TextInput, useConfirm } from "../components/ui";
 import { useSetting } from "../lib/settings";
 import { useNow } from "../lib/timer";
 
 export default function SettingsPage() {
   return (
-    <div className="space-y-6">
-      <Card title="Timer">
-        <div className="flex gap-4">
-          <NumberSetting settingKey="default_focus_min" label="Default focus (min)" fallback={25} min={1} max={180} className="" />
-          <NumberSetting settingKey="default_break_min" label="Default break (min)" fallback={5} min={1} max={60} className="" />
-        </div>
-        <BoolSetting settingKey="sound" fallback label="Sound at phase changes" />
-        <HotkeySetting />
-      </Card>
+    <>
+      <PageHeader icon={Settings} title="Settings" />
 
-      <Card title="Tracking">
-        <NumberSetting
-          className=""
+      <Section title="Timer">
+        <NumberRow settingKey="default_focus_min" label="Default focus length" hint="Pre-filled when you start a session." fallback={25} min={1} max={180} unit="min" />
+        <NumberRow settingKey="default_break_min" label="Default break length" fallback={5} min={1} max={60} unit="min" />
+        <BoolRow settingKey="sound" fallback label="Sound at phase changes" hint="A short chime when a focus block or break ends." />
+        <HotkeyRow />
+      </Section>
+
+      <Section title="Tracking">
+        <NumberRow
           settingKey="idle_minutes"
-          label="Idle after (min without input)"
+          label="Idle after"
+          hint="Without keyboard or mouse input. A fullscreen window or a Chrome tab playing sound never counts as idle."
           fallback={2}
           min={1}
           max={30}
-          hint="A fullscreen window or a Chrome tab playing sound never counts as idle."
+          unit="min"
         />
-        <BoolSetting
+        <BoolRow
           settingKey="store_titles"
           fallback
           label="Store window titles"
-          hint="Titles can contain file names, chat names or email subjects. Off = only the app name (and, in Chrome, the site's domain) is saved."
+          hint="Titles can contain file names, chat names or email subjects. Off = only the app name (and in Chrome the site's domain) is saved."
         />
-      </Card>
+      </Section>
 
-      <Card title="Chrome extension">
+      <Section title="Chrome extension" description="Lets the app see which site you're on. It only talks to this PC.">
         <ExtensionSettings />
-      </Card>
+      </Section>
+    </>
+  );
+}
+
+/** Label + description on the left, control on the right. */
+function Row({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-8 py-3">
+      <div className="min-w-0 flex-1">
+        <div>{label}</div>
+        {hint && <div className="mt-0.5 text-[13px] text-muted">{hint}</div>}
+        {error && <div className="mt-0.5 text-[13px] text-danger">{error}</div>}
+      </div>
+      <div className="shrink-0">{children}</div>
     </div>
   );
 }
 
-function BoolSetting(props: { settingKey: string; fallback: boolean; label: string; hint?: string }) {
+function BoolRow(props: { settingKey: string; fallback: boolean; label: string; hint?: string }) {
   const { value, save, error } = useSetting(props.settingKey, props.fallback);
   return (
-    <label className="mt-4 flex items-start gap-3 text-sm">
-      <input type="checkbox" checked={value} onChange={(e) => save(e.target.checked)} className="mt-1" />
-      <span>
-        {props.label}
-        {props.hint && <span className="block text-slate-500">{props.hint}</span>}
-        {error && <span className="block text-red-400">{error}</span>}
-      </span>
-    </label>
+    <Row label={props.label} hint={props.hint} error={error}>
+      <Switch checked={value} onChange={save} label={props.label} />
+    </Row>
   );
 }
 
 /** Saved when the field loses focus, so half-typed numbers aren't rejected. */
-function NumberSetting(props: {
-  settingKey: string;
-  label: string;
-  fallback: number;
-  min: number;
-  max: number;
-  hint?: string;
-  className?: string; // spacing; defaults to a top margin
-}) {
+function NumberRow(props: { settingKey: string; label: string; hint?: string; fallback: number; min: number; max: number; unit: string }) {
   const { value, save, error } = useSetting(props.settingKey, props.fallback);
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
 
   return (
-    <label className={`block flex-1 text-sm text-slate-400 ${props.className ?? "mt-4"}`}>
-      {props.label}
-      <input
-        type="number"
-        min={props.min}
-        max={props.max}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => Number(draft) !== value && save(Number(draft))}
-        className="mt-1 block w-full rounded bg-slate-800 px-3 py-2 text-slate-100"
-      />
-      {props.hint && <span className="mt-1 block text-slate-500">{props.hint}</span>}
-      {error && <span className="mt-1 block text-red-400">{error}</span>}
-    </label>
+    <Row label={props.label} hint={props.hint} error={error}>
+      <span className="inline-flex items-center gap-2">
+        <TextInput
+          type="number"
+          min={props.min}
+          max={props.max}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => Number(draft) !== value && save(Number(draft))}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          className="w-20 text-right"
+        />
+        <span className="w-7 text-muted">{props.unit}</span>
+      </span>
+    </Row>
   );
 }
 
-function HotkeySetting() {
+function HotkeyRow() {
   const { value, save, error } = useSetting("hotkey", "Ctrl+Alt+F");
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
+  const changed = draft.trim() !== value;
 
   return (
-    <label className="mt-4 block text-sm text-slate-400">
-      Show/hide timer hotkey
-      <div className="mt-1 flex gap-2">
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          className="flex-1 rounded bg-slate-800 px-3 py-2 font-mono text-slate-100"
-        />
-        <button
-          onClick={() => save(draft.trim())}
-          disabled={draft.trim() === value}
-          className="rounded bg-slate-800 px-3 hover:bg-slate-700 disabled:opacity-40"
-        >
+    <Row label="Show / hide timer" hint="Global shortcut, e.g. Ctrl+Alt+F or Ctrl+Shift+P." error={error}>
+      <span className="inline-flex items-center gap-2">
+        <TextInput value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && changed && save(draft.trim())} className="w-40 font-mono text-[13px]" />
+        <Button variant={changed ? "primary" : "secondary"} disabled={!changed} onClick={() => save(draft.trim())}>
           Save
-        </button>
-      </div>
-      <span className="mt-1 block text-slate-500">Format like Ctrl+Alt+F or Ctrl+Shift+P.</span>
-      {error && <span className="mt-1 block text-red-400">{error}</span>}
-    </label>
+        </Button>
+      </span>
+    </Row>
   );
 }
 
@@ -123,6 +116,7 @@ function ExtensionSettings() {
   const [shown, setShown] = useState(false);
   const [copied, setCopied] = useState(false);
   const now = useNow(5000);
+  const confirm = useConfirm();
 
   const load = () => invoke<ExtensionInfo>("get_extension_info").then(setInfo);
   useEffect(() => {
@@ -137,35 +131,38 @@ function ExtensionSettings() {
     setTimeout(() => setCopied(false), 1500);
   };
   const regenerate = async () => {
-    if (!confirm("Create a new token? You'll have to paste it into the extension again.")) return;
-    await invoke("regenerate_extension_token");
-    load();
+    const ok = await confirm({
+      title: "Create a new token?",
+      message: "The extension stops working until you paste the new token into its options page.",
+      confirmLabel: "Create new token",
+      danger: false,
+    });
+    if (ok) {
+      await invoke("regenerate_extension_token");
+      load();
+    }
   };
 
   return (
-    <div className="text-sm">
-      <p>
-        <span className={connected ? "text-emerald-400" : "text-slate-500"}>●</span>{" "}
-        {connected
-          ? `Connected · last report ${Math.round((now - info.last_report_at!) / 1000)} s ago`
-          : "Not connected"}
-      </p>
-      {info.server_error && <p className="mt-1 text-red-400">{info.server_error}</p>}
-      <div className="mt-2 flex items-center gap-2">
-        <code className="flex-1 truncate rounded bg-slate-800 px-2 py-1.5 font-mono text-xs">
-          {shown ? info.token : "•".repeat(32)}
-        </code>
-        <button onClick={() => setShown(!shown)} className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700">
-          {shown ? "Hide" : "Show"}
-        </button>
-        <button onClick={copy} className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700">
-          {copied ? "Copied" : "Copy"}
-        </button>
-        <button onClick={regenerate} className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700">
-          New token
-        </button>
-      </div>
-      <p className="mt-1 text-slate-500">Paste the token into the extension's options page (see README).</p>
-    </div>
+    <>
+      <Row label="Status" error={info.server_error}>
+        <span className="inline-flex items-center gap-2 text-[13px]">
+          <span className="h-2 w-2 rounded-full" style={{ background: connected ? "var(--bar-green)" : "var(--bar-default)" }} />
+          {connected ? `Connected · last report ${Math.round((now - info.last_report_at!) / 1000)} s ago` : <span className="text-muted">Not connected</span>}
+        </span>
+      </Row>
+      <Row label="Token" hint="Paste it into the extension's options page (see README).">
+        <span className="inline-flex items-center gap-1">
+          <code className="w-64 truncate rounded-md bg-field px-2.5 py-1.5 font-mono text-[12px] ring-1 ring-line">
+            {shown ? info.token : "•".repeat(32)}
+          </code>
+          <Button variant="ghost" icon={shown ? EyeOff : Eye} onClick={() => setShown(!shown)} aria-label={shown ? "Hide token" : "Show token"} className="px-2" />
+          <Button variant="ghost" icon={Copy} onClick={copy} className="px-2">
+            {copied ? "Copied" : ""}
+          </Button>
+          <Button variant="ghost" icon={RefreshCw} onClick={regenerate} aria-label="New token" className="px-2" />
+        </span>
+      </Row>
+    </>
   );
 }

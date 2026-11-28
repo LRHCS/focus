@@ -463,6 +463,10 @@ fn get_session(state: State<AppState>, id: i64) -> Result<db::SessionDetail, Str
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must be the first plugin: if Focus is already running, a second start
+        // just brings the existing window forward and exits (no second tracker,
+        // no fight over the extension port).
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_notification::init())
         // Only remember the mini window's position; the main window opens normally.
         .plugin(

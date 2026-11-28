@@ -1,7 +1,145 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens, in the spirit of Notion: warm neutral greys, one blue accent,
+ * soft "tag" colours, hairline dividers instead of boxes.
+ * The app follows the Windows light/dark setting.
+ */
+:root {
+  color-scheme: light;
+  --page: #ffffff;
+  --sidebar: #f7f7f5;
+  --hover: rgba(55, 53, 47, 0.06);
+  --active: rgba(55, 53, 47, 0.09);
+  --fg: #37352f;
+  --muted: rgba(55, 53, 47, 0.65);
+  --faint: rgba(55, 53, 47, 0.45);
+  --line: rgba(55, 53, 47, 0.09);
+  --field: rgba(242, 241, 238, 0.7);
+  --field-ring: rgba(35, 131, 226, 0.57);
+  --accent: #2383e2;
+  --accent-hover: #0077d4;
+  --danger: #eb5757;
+  --overlay: rgba(15, 15, 15, 0.6);
+  --popover: #ffffff;
+  --scroll: rgba(55, 53, 47, 0.16);
+  --scroll-hover: rgba(55, 53, 47, 0.3);
+
+  --tag-green-bg: #dbeddb;
+  --tag-green-fg: #1c3829;
+  --tag-gray-bg: #e3e2e0;
+  --tag-gray-fg: #32302c;
+  --tag-red-bg: #ffe2dd;
+  --tag-red-fg: #5d1715;
+  --tag-default-bg: rgba(227, 226, 224, 0.5);
+  --tag-default-fg: rgba(50, 48, 44, 0.7);
+  --bar-green: #6c9b7d;
+  --bar-gray: #9b9a97;
+  --bar-red: #e16259;
+  --bar-default: rgba(55, 53, 47, 0.16);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #191919;
+    --sidebar: #202020;
+    --hover: rgba(255, 255, 255, 0.055);
+    --active: rgba(255, 255, 255, 0.085);
+    --fg: rgba(255, 255, 255, 0.81);
+    --muted: rgba(255, 255, 255, 0.46);
+    --faint: rgba(255, 255, 255, 0.28);
+    --line: rgba(255, 255, 255, 0.094);
+    --field: rgba(255, 255, 255, 0.055);
+    --popover: #252525;
+    --scroll: rgba(255, 255, 255, 0.12);
+    --scroll-hover: rgba(255, 255, 255, 0.25);
+
+    --tag-green-bg: #2b593f;
+    --tag-green-fg: rgba(255, 255, 255, 0.88);
+    --tag-gray-bg: #5a5a5a;
+    --tag-gray-fg: rgba(255, 255, 255, 0.88);
+    --tag-red-bg: #6e3630;
+    --tag-red-fg: rgba(255, 255, 255, 0.88);
+    --tag-default-bg: rgba(255, 255, 255, 0.07);
+    --tag-default-fg: rgba(255, 255, 255, 0.6);
+    --bar-green: #4f9768;
+    --bar-gray: #7f7f7f;
+    --bar-red: #be524b;
+    --bar-default: rgba(255, 255, 255, 0.12);
+  }
+}
+
+/* Make the tokens usable as Tailwind classes: bg-page, text-muted, border-line, … */
+@theme inline {
+  --color-page: var(--page);
+  --color-sidebar: var(--sidebar);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-field: var(--field);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-danger: var(--danger);
+  --color-popover: var(--popover);
+  --font-sans: ui-sans-serif, "Segoe UI Variable Text", "Segoe UI", -apple-system, Helvetica, Arial, sans-serif;
+}
+
 html,
 body,
 #root {
   height: 100%;
+}
+
+body {
+  background: var(--page);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden; /* scrolling happens inside the content pane */
+  cursor: default;
+}
+
+::selection {
+  background: rgba(35, 131, 226, 0.28);
+}
+
+/* Thin, quiet scrollbars that only darken on hover. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--scroll);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-hover);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+/* Number inputs without the spinner arrows. */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+button {
+  cursor: default;
 }

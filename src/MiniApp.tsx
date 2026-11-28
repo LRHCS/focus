@@ -1,12 +1,19 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { Pause, Play, SkipForward, Square } from "lucide-react";
 import { beep } from "./lib/beep";
 import { getSetting } from "./lib/settings";
 import { displaySeconds, formatClock, timer, useNow, useTimerState } from "./lib/timer";
 
 const RATING_TIMEOUT_MS = 60_000;
 
-/** The small always-on-top timer window. The whole background is a drag handle. */
+const PHASE = {
+  focus: { label: "Focus", color: "var(--bar-red)" },
+  break: { label: "Break", color: "var(--bar-green)" },
+  waiting: { label: "Break over", color: "#d9a03f" },
+};
+
+/** The small always-on-top timer window. The background is a drag handle. */
 export default function MiniApp() {
   const state = useTimerState();
   const now = useNow();
@@ -28,81 +35,96 @@ export default function MiniApp() {
     return () => clearTimeout(id);
   }, [pending]);
 
-  if (!state) return <div className="h-screen bg-slate-800" data-tauri-drag-region />;
+  if (!state) return <div className="h-screen bg-sidebar" data-tauri-drag-region />;
 
-  const bg = state.paused
-    ? "bg-slate-600"
-    : { focus: "bg-rose-600", break: "bg-emerald-600", waiting: "bg-amber-500" }[state.kind];
-  const label = state.paused
-    ? "Paused"
-    : { focus: "Focus", break: "Break", waiting: "Break over" }[state.kind];
+  const phase = PHASE[state.kind];
+  const color = state.paused ? "var(--bar-gray)" : phase.color;
+  // Progress through the current focus/break (waiting has no end).
+  const total = (state.kind === "focus" ? state.focus_min : state.break_min) * 60;
+  const progress = state.kind === "waiting" ? 1 : 1 - displaySeconds(state, now) / total;
+  const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
 
   return (
-    <div
-      data-tauri-drag-region
-      className={`flex h-screen cursor-default select-none flex-col justify-between p-3 text-white ${bg}`}
-    >
-      <div data-tauri-drag-region className="flex items-baseline justify-between text-xs uppercase tracking-wide">
-        <span data-tauri-drag-region className="font-semibold">
-          {label} · #{state.focus_blocks_done + (state.kind === "focus" ? 1 : 0)}
+    <div data-tauri-drag-region className="relative flex h-screen select-none flex-col bg-sidebar px-4 pb-3 pt-3.5">
+      <div className="absolute inset-x-0 top-0 h-[3px] bg-hover">
+        <div className="h-full transition-[width] duration-300" style={{ width: `${progress * 100}%`, background: color }} />
+      </div>
+
+      <div data-tauri-drag-region className="flex items-center gap-2 text-[12px]">
+        <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
+        <span data-tauri-drag-region className="font-medium">
+          {state.paused ? "Paused" : phase.label}
+        </span>
+        <span data-tauri-drag-region className="text-faint">
+          #{block}
         </span>
         {state.task_label && (
-          <span data-tauri-drag-region className="ml-2 truncate normal-case opacity-90">
+          <span data-tauri-drag-region className="ml-auto truncate text-muted">
             {state.task_label}
           </span>
         )}
       </div>
 
       {pending !== null ? (
-        <div className="text-center">
-          <p className="text-sm">How focused were you?</p>
-          <div className="mt-1 flex justify-center gap-1">
+        <div className="flex flex-1 flex-col items-center justify-center">
+          <p className="text-[13px] text-muted">How focused were you?</p>
+          <div className="mt-2 flex items-center gap-1">
             {[1, 2, 3, 4, 5].map((r) => (
               <button
                 key={r}
                 onClick={() => timer.rate(pending, r)}
-                className="h-8 w-8 rounded bg-white/20 font-semibold hover:bg-white/35"
+                className="h-8 w-8 rounded-md bg-hover font-medium transition-colors hover:bg-accent hover:text-white"
               >
                 {r}
               </button>
             ))}
-            <button onClick={() => timer.rate(pending, null)} className="ml-1 px-2 text-xs underline opacity-80">
+            <button onClick={() => timer.rate(pending, null)} className="ml-1 rounded px-1.5 py-1 text-[12px] text-faint hover:text-fg">
               Skip
             </button>
           </div>
         </div>
       ) : (
-        <div data-tauri-drag-region className="text-center font-mono text-5xl font-semibold tabular-nums">
-          {state.kind === "waiting" && <span className="text-2xl">+</span>}
+        <div data-tauri-drag-region className="flex flex-1 items-center justify-center font-mono text-[46px] font-semibold tabular-nums tracking-tight">
+          {state.kind === "waiting" && <span className="text-[26px] text-muted">+</span>}
           {formatClock(displaySeconds(state, now))}
         </div>
       )}
 
-      <div className="flex gap-2 text-sm">
+      <div className="flex gap-1.5">
         {state.kind === "waiting" ? (
-          <Btn onClick={timer.startFocus} primary>
+          <MiniButton onClick={timer.startFocus} icon={Play} primary>
             Start focus
-          </Btn>
+          </MiniButton>
         ) : (
           <>
-            {state.kind === "break" && <Btn onClick={timer.startFocus}>Skip break</Btn>}
-            <Btn onClick={state.paused ? timer.resume : timer.pause}>{state.paused ? "Resume" : "Pause"}</Btn>
+            {state.kind === "break" && (
+              <MiniButton onClick={timer.startFocus} icon={SkipForward}>
+                Skip
+              </MiniButton>
+            )}
+            <MiniButton onClick={state.paused ? timer.resume : timer.pause} icon={state.paused ? Play : Pause}>
+              {state.paused ? "Resume" : "Pause"}
+            </MiniButton>
           </>
         )}
-        <Btn onClick={timer.end}>End</Btn>
+        <MiniButton onClick={timer.end} icon={Square}>
+          End
+        </MiniButton>
       </div>
     </div>
   );
 }
 
-function Btn(props: { onClick: () => unknown; primary?: boolean; children: React.ReactNode }) {
+function MiniButton(props: { onClick: () => unknown; icon: typeof Play; primary?: boolean; children: React.ReactNode }) {
+  const Icon = props.icon;
   return (
     <button
       onClick={() => props.onClick()}
-      className={`flex-1 whitespace-nowrap rounded px-1 py-1 font-medium ${
-        props.primary ? "bg-white text-amber-700 hover:bg-white/90" : "bg-white/20 hover:bg-white/30"
+      className={`flex h-7 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-[12px] font-medium transition-colors ${
+        props.primary ? "bg-accent text-white hover:bg-accent-hover" : "bg-hover text-fg hover:bg-active"
       }`}
     >
+      <Icon size={13} strokeWidth={2} />
       {props.children}
     </button>
   );
