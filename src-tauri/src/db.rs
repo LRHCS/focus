@@ -286,6 +286,32 @@ pub fn events_for_session(conn: &Connection, session_id: i64) -> rusqlite::Resul
     rows.collect()
 }
 
+// ---------- block events ----------
+
+pub fn insert_block_event(conn: &Connection, p: &crate::blocker::Pending, outcome: &str, at: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO block_events (session_id, phase_id, at, kind, target, outcome) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![p.session_id, p.phase_id, at, p.kind.as_str(), p.target, outcome],
+    )?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct BlockRow {
+    pub at: i64,
+    pub kind: String,
+    pub target: String,
+    pub outcome: String,
+}
+
+fn blocks_for_session(conn: &Connection, session_id: i64) -> rusqlite::Result<Vec<BlockRow>> {
+    let mut stmt = conn.prepare("SELECT at, kind, target, outcome FROM block_events WHERE session_id = ?1 ORDER BY at")?;
+    let rows = stmt.query_map([session_id], |r| {
+        Ok(BlockRow { at: r.get(0)?, kind: r.get(1)?, target: r.get(2)?, outcome: r.get(3)? })
+    })?;
+    rows.collect()
+}
+
 // ---------- rules ----------
 
 use crate::classify::{self, Category, Rule, RuleKind};
@@ -456,6 +482,7 @@ pub struct SessionDetail {
     pub session: SessionRow,
     pub phases: Vec<PhaseRow>,
     pub events: Vec<EventRow>,
+    pub blocks: Vec<BlockRow>,
 }
 
 /// One session with all its phases, for the Session Report. The numbers are
@@ -493,7 +520,8 @@ pub fn get_session(conn: &Connection, id: i64) -> rusqlite::Result<SessionDetail
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let events = events_for_session(conn, id)?;
-    Ok(SessionDetail { session, phases, events })
+    let blocks = blocks_for_session(conn, id)?;
+    Ok(SessionDetail { session, phases, events, blocks })
 }
 
 /// Current schema version (= number of migrations applied).

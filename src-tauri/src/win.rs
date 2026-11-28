@@ -11,11 +11,13 @@ use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    BringWindowToTop, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    SetForegroundWindow, ShowWindow, SW_MINIMIZE,
 };
 
 pub struct Foreground {
@@ -25,6 +27,8 @@ pub struct Foreground {
     pub title: String,
     /// Window covers its whole monitor (video player, presentation, game).
     pub fullscreen: bool,
+    /// Raw window handle, so the blocker can minimise it / find its monitor.
+    pub hwnd: isize,
 }
 
 /// The window you're currently using, or `None` (e.g. while switching windows).
@@ -39,6 +43,7 @@ pub fn foreground() -> Option<Foreground> {
         app: process_name(pid).unwrap_or_else(|| "(unknown)".into()),
         title: read_utf16(|buf| unsafe { GetWindowTextW(hwnd, buf) }),
         fullscreen: is_fullscreen(hwnd),
+        hwnd: hwnd.0 as isize,
     })
 }
 
@@ -92,4 +97,39 @@ fn is_fullscreen(hwnd: HWND) -> bool {
     // window is NOT fullscreen; a video in fullscreen mode is.
     let m = info.rcMonitor;
     rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom
+}
+
+/// Minimise a window ("Back to work" on the block overlay).
+pub fn minimize(hwnd: isize) {
+    let _ = unsafe { ShowWindow(HWND(hwnd as *mut _), SW_MINIMIZE) };
+}
+
+/// The whole-monitor rectangle (physical pixels) of the monitor showing `hwnd`:
+/// (x, y, width, height). The block overlay covers exactly this.
+pub fn monitor_rect(hwnd: isize) -> Option<(i32, i32, u32, u32)> {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let monitor = unsafe { MonitorFromWindow(HWND(hwnd as *mut _), MONITOR_DEFAULTTONEAREST) };
+    if !unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+        return None;
+    }
+    let m = info.rcMonitor;
+    Some((m.left, m.top, (m.right - m.left) as u32, (m.bottom - m.top) as u32))
+}
+
+/// Give `hwnd` the keyboard focus even though another app is in front.
+/// Windows normally refuses that to background apps; attaching to the input of
+/// the current foreground window for a moment is the standard way around it.
+/// Used so typing goes to the block overlay instead of the blocked app below it.
+pub fn force_foreground(hwnd: isize) {
+    let target = HWND(hwnd as *mut _);
+    unsafe {
+        let fg_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let me = GetCurrentThreadId();
+        let attached = fg_thread != me && AttachThreadInput(me, fg_thread, true).as_bool();
+        let _ = BringWindowToTop(target);
+        let _ = SetForegroundWindow(target);
+        if attached {
+            let _ = AttachThreadInput(me, fg_thread, false);
+        }
+    }
 }

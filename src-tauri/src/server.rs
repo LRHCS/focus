@@ -7,14 +7,17 @@
 //!   and no CORS headers are sent, so a website can't talk to the app.
 //!
 //! Endpoints:
-//!   GET  /state → current phase (milestone 6 adds rules and overrides for blocking)
+//!   GET  /state → current phase
 //!   POST /tab   ← the active tab's domain + title, and whether any tab plays audio
+//!               → { block: true } if the extension should show its block page
+//!   POST /block ← the choice made on the block page ("returned" / "overrode")
 //!
 //! Rust note: `async fn` handlers run on Tauri's built-in async runtime (tokio);
 //! `.await` pauses a handler without blocking a thread.
 
+use crate::blocker::{Outcome, Pending, TargetKind};
 use crate::timer::PhaseKind;
-use crate::{db, now_ms, AppState};
+use crate::{classify, db, focus_phase, now_ms, AppState};
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
@@ -101,16 +104,68 @@ async fn get_state(State(app): State<AppHandle>, headers: HeaderMap) -> Result<J
     }))
 }
 
+#[derive(Serialize)]
+struct TabReply {
+    block: bool,
+}
+
 async fn post_tab(
     State(app): State<AppHandle>,
     headers: HeaderMap,
     Json(mut report): Json<TabReport>,
-) -> Result<StatusCode, StatusCode> {
+) -> Result<Json<TabReply>, StatusCode> {
     check(&app, &headers)?;
     // Keep stored values bounded, whatever the extension sends.
     report.title = report.title.chars().take(MAX_TITLE_CHARS).collect();
     report.domain = report.domain.filter(|d| !d.is_empty() && d.len() <= MAX_DOMAIN_CHARS);
-    *app.state::<AppState>().browser.lock().unwrap() = Some(BrowserTab { report, received_at: now_ms() });
+    let domain = report.domain.clone();
+
+    let state = app.state::<AppState>();
+    let now = now_ms();
+    let focus = focus_phase(&state, now); // locks timer, then releases it
+    *state.browser.lock().unwrap() = Some(BrowserTab { report, received_at: now });
+
+    // Should the extension block this tab? Same rules as for apps.
+    let block = match (focus, domain) {
+        (Some((session_id, phase_id)), Some(domain)) => {
+            let allowed = classify::classify(&state.rules.lock().unwrap(), "chrome.exe", Some(&domain)).allowed_in_focus;
+            let mut blocks = state.blocks.lock().unwrap();
+            let block = blocks.should_block(Some(phase_id), allowed, TargetKind::Site, &domain, now);
+            if block {
+                blocks.site_shown(Pending { kind: TargetKind::Site, target: domain, session_id, phase_id, shown_at: now, hwnd: 0 });
+            }
+            block
+        }
+        _ => false,
+    };
+    Ok(Json(TabReply { block }))
+}
+
+#[derive(Deserialize)]
+struct BlockChoice {
+    domain: String,
+    outcome: String,
+}
+
+/// The block page reports "Back to work" or "Override". Overriding is refused
+/// (409) until 10 s after the block appeared.
+async fn post_block(State(app): State<AppHandle>, headers: HeaderMap, Json(choice): Json<BlockChoice>) -> Result<StatusCode, (StatusCode, String)> {
+    check(&app, &headers).map_err(|s| (s, String::new()))?;
+    let outcome = match choice.outcome.as_str() {
+        "returned" => Outcome::Returned,
+        "overrode" => Outcome::Overrode,
+        _ => return Err((StatusCode::BAD_REQUEST, "unknown outcome".into())),
+    };
+    let state = app.state::<AppState>();
+    let now = now_ms();
+    let pending = state
+        .blocks
+        .lock()
+        .unwrap()
+        .resolve_site(&choice.domain, outcome, now)
+        .map_err(|e| (StatusCode::CONFLICT, e))?;
+    db::insert_block_event(&state.db.lock().unwrap(), &pending, outcome.as_str(), now)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -119,6 +174,7 @@ pub async fn run(app: AppHandle) {
     let router = Router::new()
         .route("/state", get(get_state))
         .route("/tab", post(post_tab))
+        .route("/block", post(post_block))
         .with_state(app.clone());
     match tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await {
         Ok(listener) => {

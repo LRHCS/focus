@@ -80,6 +80,30 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
           </ul>
         </Section>
 
+        <Section title={`Block attempts · ${detail.blocks.length}`}>
+          {detail.blocks.length === 0 ? (
+            <p className="flex items-center gap-2 text-[13px] text-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Nothing blocked. Clean session.
+            </p>
+          ) : (
+            <ul className="divide-y divide-line border-y border-line">
+              {detail.blocks.map((b, i) => (
+                <li key={i} className="flex h-10 items-center gap-4 px-1 font-mono text-[12.5px] hover:bg-hover">
+                  <span className="w-20 tabular-nums text-muted">{time(b.at, true)}</span>
+                  <span className="flex-1 truncate">{b.target}</span>
+                  <span className="label w-10">{b.kind}</span>
+                  <span
+                    className="w-24 text-right uppercase tracking-wider"
+                    style={{ color: b.outcome === "returned" ? "var(--accent)" : "var(--danger)" }}
+                  >
+                    {b.outcome === "returned" ? "returned" : "overrode"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
         <Section title="Unclassified" description="Pick a category to create a rule. Applies to past sessions too.">
           <UnclassifiedList sessionId={id} onChange={load} />
         </Section>

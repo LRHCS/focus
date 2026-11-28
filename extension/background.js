@@ -1,4 +1,5 @@
-// Service worker: tells the Focus app which site you're on.
+// Service worker: tells the Focus app which site you're on, and shows the
+// block page when the app says the site is blocked (focus phase, not allowed).
 //
 // Sends a report whenever the active tab, its URL/title, the focused window or
 // audio playback changes, plus every 30 s as a heartbeat. If the app isn't
@@ -37,9 +38,21 @@ async function report() {
       body: JSON.stringify(body),
     });
     await setConnected(res.ok);
+    if (res.ok && tab?.id !== undefined) {
+      const { block } = await res.json();
+      if (block) await showBlockPage(tab, body.domain);
+    }
   } catch {
     await setConnected(false); // app not running
   }
+}
+
+/** Replace the tab with the extension's block page (keeps the URL for "Override"). */
+async function showBlockPage(tab, domain) {
+  const page = new URL(chrome.runtime.getURL("block.html"));
+  page.searchParams.set("domain", domain);
+  page.searchParams.set("url", tab.url);
+  await chrome.tabs.update(tab.id, { url: page.toString() });
 }
 
 chrome.tabs.onActivated.addListener(report);

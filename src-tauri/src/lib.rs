@@ -1,3 +1,4 @@
+mod blocker;
 mod classify;
 mod db;
 mod server;
@@ -11,7 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
@@ -38,8 +40,9 @@ const MINI_H: f64 = 160.0;
 
 /// Shared app state. Tauri keeps one instance and hands it to commands.
 /// `Mutex` makes sure only one thread uses each part at a time.
-/// Lock order is always timer → db → browser → rules, so two threads can never
-/// wait on each other.
+/// Lock order is always timer → db → browser → rules → blocks, so two threads
+/// can never wait on each other. Never hold a lock while creating a window: that
+/// waits for the main thread, which may itself be waiting for the lock.
 struct AppState {
     db: Mutex<Connection>,
     timer: Mutex<Timer>,
@@ -49,6 +52,20 @@ struct AppState {
     browser: Mutex<Option<server::BrowserTab>>,
     /// Set if the extension server couldn't start (e.g. port already in use).
     server_error: Mutex<Option<String>>,
+    /// Shown blocks and active overrides (milestone 6).
+    blocks: Mutex<blocker::Blocks>,
+}
+
+/// (session id, phase id) while an unpaused focus phase runs; blocking only
+/// happens then.
+fn focus_phase(state: &AppState, now: i64) -> Option<(i64, i64)> {
+    state
+        .timer
+        .lock()
+        .unwrap()
+        .snapshot(now)
+        .filter(|s| s.kind == timer::PhaseKind::Focus && !s.paused)
+        .map(|s| (s.session_id, s.phase_id))
 }
 
 fn now_ms() -> i64 {
@@ -230,6 +247,148 @@ fn spawn_tracker(app: AppHandle) {
             }
         }
     });
+}
+
+// ---------- soft blocking (apps) ----------
+
+enum OverlayAction {
+    Open(isize),
+    /// The blocked app got the focus back (e.g. Alt+Tab): take it back.
+    Refocus,
+    Close,
+}
+
+/// Background thread: twice a second, check whether a blocked app is in front.
+fn spawn_blocker(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        // Decide with locks held, act on windows after they're released.
+        match blocker_step(&app) {
+            Some(OverlayAction::Open(hwnd)) => open_overlay(&app, hwnd),
+            Some(OverlayAction::Refocus) => focus_overlay(&app),
+            Some(OverlayAction::Close) => close_overlay(&app),
+            None => {}
+        }
+    });
+}
+
+fn blocker_step(app: &AppHandle) -> Option<OverlayAction> {
+    let state = app.state::<AppState>();
+    let now = now_ms();
+    let Some((session_id, phase_id)) = focus_phase(&state, now) else {
+        // Break, pause or no session: never block; drop anything still shown.
+        return state.blocks.lock().unwrap().clear_shown().then_some(OverlayAction::Close);
+    };
+    let fg = win::foreground()?;
+    {
+        let mut blocks = state.blocks.lock().unwrap();
+        match &blocks.app {
+            // Waiting for a decision. If the blocked window has the keyboard again,
+            // pull the focus back to the overlay.
+            Some(p) if p.phase_id == phase_id => return (fg.hwnd == p.hwnd).then_some(OverlayAction::Refocus),
+            Some(_) => {
+                blocks.clear_shown(); // left over from an earlier focus block
+                return Some(OverlayAction::Close);
+            }
+            None => {}
+        }
+    }
+    if fg.app.eq_ignore_ascii_case("focus.exe") {
+        return None;
+    }
+    // Chrome itself is allowed by a system rule; sites are blocked by the extension.
+    let allowed = classify::classify(&state.rules.lock().unwrap(), &fg.app, None).allowed_in_focus;
+    let mut blocks = state.blocks.lock().unwrap();
+    if !blocks.should_block(Some(phase_id), allowed, blocker::TargetKind::App, &fg.app, now) {
+        return None;
+    }
+    blocks.app = Some(blocker::Pending {
+        kind: blocker::TargetKind::App,
+        target: fg.app.to_lowercase(),
+        session_id,
+        phase_id,
+        shown_at: now,
+        hwnd: fg.hwnd,
+    });
+    Some(OverlayAction::Open(fg.hwnd))
+}
+
+/// Show the full-screen overlay on the monitor of the blocked window. The window
+/// is created once and then only hidden / shown again.
+fn open_overlay(app: &AppHandle, hwnd: isize) {
+    let window = match app.get_webview_window("overlay") {
+        Some(w) => w,
+        None => match WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
+            .title("Focus – blocked")
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false)
+            .additional_browser_args(BROWSER_ARGS)
+            .build()
+        {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("blocker: can't create overlay: {e}");
+                return;
+            }
+        },
+    };
+    if let Some((x, y, w, h)) = win::monitor_rect(hwnd) {
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+        let _ = window.set_size(PhysicalSize::new(w, h));
+    }
+    let _ = window.show();
+    focus_overlay(app);
+    let _ = app.emit("block-changed", ()); // overlay page reloads what's blocked
+}
+
+/// Make the overlay the window that receives keyboard input.
+fn focus_overlay(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("overlay") {
+        if let Ok(hwnd) = w.hwnd() {
+            win::force_foreground(hwnd.0 as isize);
+        }
+        let _ = w.set_focus();
+    }
+}
+
+fn close_overlay(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("overlay") {
+        let _ = w.hide();
+    }
+}
+
+fn parse_outcome(outcome: &str) -> Result<blocker::Outcome, String> {
+    match outcome {
+        "returned" => Ok(blocker::Outcome::Returned),
+        "overrode" => Ok(blocker::Outcome::Overrode),
+        _ => Err(format!("unknown outcome: {outcome}")),
+    }
+}
+
+/// What the overlay is currently blocking (None = nothing).
+#[tauri::command]
+fn get_active_block(state: State<AppState>) -> Option<blocker::Pending> {
+    state.blocks.lock().unwrap().app.clone()
+}
+
+/// "Back to work" (minimises the app) or "Override" (allowed 10 s after the block).
+#[tauri::command]
+fn resolve_block(app: AppHandle, outcome: String) -> Result<(), String> {
+    let outcome = parse_outcome(&outcome)?;
+    let state = app.state::<AppState>();
+    let now = now_ms();
+    let pending = state.blocks.lock().unwrap().resolve_app(outcome, now)?;
+    db::insert_block_event(&state.db.lock().unwrap(), &pending, outcome.as_str(), now).map_err(to_err)?;
+    if outcome == blocker::Outcome::Returned {
+        win::minimize(pending.hwnd);
+    }
+    close_overlay(&app);
+    Ok(())
 }
 
 // ---------- commands (called from JS with `invoke("name", { args })`) ----------
@@ -505,6 +664,7 @@ pub fn run() {
                 rules: Mutex::new(rules),
                 browser: Mutex::new(None),
                 server_error: Mutex::new(None),
+                blocks: Mutex::new(blocker::Blocks::default()),
             });
 
             // A taken hotkey (another app uses it) shouldn't stop the app from starting.
@@ -544,6 +704,7 @@ pub fn run() {
 
             spawn_ticker(app.handle().clone());
             spawn_tracker(app.handle().clone());
+            spawn_blocker(app.handle().clone());
             tauri::async_runtime::spawn(server::run(app.handle().clone()));
             Ok(())
         })
@@ -554,6 +715,10 @@ pub fn run() {
                 if window.label() == "main" {
                     api.prevent_close();
                     let _ = window.hide();
+                }
+                // The block overlay can't be closed with Alt+F4; only by choosing.
+                if window.label() == "overlay" {
+                    api.prevent_close();
                 }
             }
         })
@@ -574,6 +739,8 @@ pub fn run() {
             delete_rule,
             classify_target,
             list_unclassified,
+            get_active_block,
+            resolve_block,
             get_session
         ])
         .run(tauri::generate_context!())

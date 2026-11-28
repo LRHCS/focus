@@ -30,7 +30,8 @@ export type EventRow = {
   domain: string | null;
   category: Category;
 };
-export type SessionDetail = { session: SessionRow; phases: PhaseRow[]; events: EventRow[] };
+export type BlockRow = { at: number; kind: "app" | "site"; target: string; outcome: "returned" | "overrode" };
+export type SessionDetail = { session: SessionRow; phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[] };
 
 export const getSession = (id: number) => invoke<SessionDetail>("get_session", { id });
 
