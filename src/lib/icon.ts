@@ -20,7 +20,7 @@ export function inkFor(hex: string): string {
   return luminance > 0.36 ? "#0b0f17" : "#ffffff";
 }
 
-export function iconSvg(size: number, accent: string, ink = inkFor(accent)): string {
+export function iconSvg(size: number, accent: string, ink = inkFor(accent), outline?: string): string {
   const n = size;
   const c = n / 2;
   // Line width: whole pixels, at least 2 so it survives 16 px.
@@ -29,6 +29,7 @@ export function iconSvg(size: number, accent: string, ink = inkFor(accent)): str
   const hand = Math.round(r * 0.62);
   const dot = Math.max(1, Math.round(w * 0.85));
   const corner = Math.round(n * 0.22);
+  const o = Math.max(1, Math.round(n * 0.045)); // outline width (mono style)
   // The little "crown" tick above the dial only from 48 px up (it's noise when smaller).
   const crown =
     n >= 48
@@ -37,7 +38,10 @@ export function iconSvg(size: number, accent: string, ink = inkFor(accent)): str
   const cy = n >= 48 ? c + Math.round(n * 0.03) : c; // room for the crown
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 ${n} ${n}">` +
-    `<rect width="${n}" height="${n}" rx="${corner}" fill="${accent}"/>` +
+    (outline
+      ? // Thin frame so a white tile still reads on light backgrounds (Notion-style).
+        `<rect x="${o / 2}" y="${o / 2}" width="${n - o}" height="${n - o}" rx="${corner - o / 2}" fill="${accent}" stroke="${outline}" stroke-width="${o}"/>`
+      : `<rect width="${n}" height="${n}" rx="${corner}" fill="${accent}"/>`) +
     `<circle cx="${c}" cy="${cy}" r="${r}" fill="none" stroke="${ink}" stroke-width="${w}"/>` +
     `<line x1="${c}" y1="${cy}" x2="${c}" y2="${cy - hand}" stroke="${ink}" stroke-width="${w}" stroke-linecap="round"/>` +
     `<circle cx="${c}" cy="${cy}" r="${dot}" fill="${ink}"/>` +
@@ -47,3 +51,10 @@ export function iconSvg(size: number, accent: string, ink = inkFor(accent)): str
 }
 
 export const DEFAULT_ACCENT = "#c6f432";
+
+export type IconStyle = "accent" | "mono";
+
+/** Icon in the chosen style: the accent colour, or monochrome (white tile, dark dial, thin outline). */
+export function styledIconSvg(size: number, style: IconStyle, accent: string): string {
+  return style === "mono" ? iconSvg(size, "#ffffff", "#191919", "#191919") : iconSvg(size, accent);
+}

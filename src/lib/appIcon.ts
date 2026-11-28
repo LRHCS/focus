@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import { iconSvg } from "./icon";
+import { styledIconSvg, type IconStyle } from "./icon";
 
 type Rgba = { rgba: number[]; width: number; height: number };
 
 /** Draw the icon at exactly `size` px and return its raw RGBA pixels. */
-async function render(size: number, accent: string): Promise<Rgba> {
+async function render(size: number, style: IconStyle, accent: string): Promise<Rgba> {
   const img = new Image();
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconSvg(size, accent))}`;
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(styledIconSvg(size, style, accent))}`;
   await img.decode();
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
@@ -20,8 +20,10 @@ async function render(size: number, accent: string): Promise<Rgba> {
  * Windows actually displays (taskbar 24 px, tray 16 px, times the display
  * scaling), so nothing gets scaled and blurred.
  */
-export async function updateAppIcon(accent: string) {
+export async function updateAppIcon(style: IconStyle, accent: string) {
   const scale = window.devicePixelRatio || 1;
-  const [windowIcon, trayIcon] = await Promise.all([render(Math.round(24 * scale), accent), render(Math.round(16 * scale), accent)]);
-  await invoke("set_app_icon", { window: windowIcon, tray: trayIcon });
+  const [windowIcon, trayIcon] = await Promise.all([render(Math.round(24 * scale), style, accent), render(Math.round(16 * scale), style, accent)]);
+  // Pinned taskbar buttons read an .ico file: every size Windows picks from at 100–200 % scaling.
+  const ico = await Promise.all([16, 20, 24, 32, 40, 48, 64, 256].map((s) => render(s, style, accent)));
+  await invoke("set_app_icon", { window: windowIcon, tray: trayIcon, ico });
 }

@@ -174,3 +174,60 @@ pub fn set_caption_color(hwnd: isize, rgb: u32) {
         DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_CAPTION_COLOR, &colorref as *const u32 as *const _, size_of::<u32>() as u32)
     };
 }
+
+/// Point every pinned taskbar shortcut for `exe_name` (e.g. "focus.exe") at
+/// `icon_path` and ask Explorer to redraw it. Pinned buttons always show their
+/// shortcut's icon, so this is how a pin follows the accent colour.
+/// Returns how many pins were changed.
+pub fn repoint_pinned_icons(exe_name: &str, icon_path: &str) -> windows::core::Result<usize> {
+    use windows::core::{Interface, HSTRING, PCWSTR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READWRITE,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, SHChangeNotify, ShellLink, SHCNE_ASSOCCHANGED, SHCNF_FLUSH, SHCNF_IDLIST};
+
+    let Some(appdata) = std::env::var_os("APPDATA") else { return Ok(0) };
+    let dir = std::path::Path::new(&appdata).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(0) };
+    let mut changed = 0;
+    unsafe {
+        // COM must be set up on this thread (fine to call more than once).
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("lnk") {
+                continue;
+            }
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            let file: IPersistFile = link.cast()?;
+            let wpath = HSTRING::from(path.as_os_str());
+            if file.Load(&wpath, STGM_READWRITE).is_err() {
+                continue;
+            }
+            let mut buf = [0u16; 260];
+            if link.GetPath(&mut buf, std::ptr::null_mut(), 0).is_err() {
+                continue;
+            }
+            let target = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]);
+            let target_name = std::path::Path::new(&target).file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !target_name.eq_ignore_ascii_case(exe_name) {
+                continue;
+            }
+            let mut icon_buf = [0u16; 260];
+            let mut index = 0;
+            let _ = link.GetIconLocation(&mut icon_buf, &mut index);
+            let current = String::from_utf16_lossy(&icon_buf[..icon_buf.iter().position(|&c| c == 0).unwrap_or(0)]);
+            if current.eq_ignore_ascii_case(icon_path) && index == 0 {
+                continue; // already up to date
+            }
+            link.SetIconLocation(&HSTRING::from(icon_path), 0)?;
+            file.Save(PCWSTR::null(), true)?;
+            changed += 1;
+        }
+        if changed > 0 {
+            // Nudge Explorer to drop cached icons.
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, None, None);
+        }
+    }
+    Ok(changed)
+}

@@ -2,6 +2,7 @@ mod blocker;
 mod classify;
 mod db;
 mod export;
+mod icon_file;
 mod server;
 mod timer;
 mod tracker;
@@ -60,6 +61,8 @@ struct AppState {
     token: Mutex<String>,
     /// %APPDATA%\ch.focus.app — database, token file, backups/.
     data_dir: std::path::PathBuf,
+    /// The current app icon as an .ico file (accent or mono), for pinned taskbar buttons.
+    icon_path: Mutex<Option<std::path::PathBuf>>,
 }
 
 const KEEP_BACKUPS: usize = 14;
@@ -464,10 +467,21 @@ fn check_icon_size(width: u32, height: u32, bytes: usize) -> Result<(), String> 
     }
 }
 
-/// The UI renders the icon in your accent colour; this puts it on the window /
-/// taskbar and the tray. (The .exe's own icon can't change at runtime.)
+/// The UI renders the icon (accent or mono); this puts it on the window /
+/// taskbar, the tray and pinned taskbar buttons. `ico` = the icon at several
+/// sizes for the .ico file pins point to. (The .exe's own icon can't change.)
 #[tauri::command]
-fn set_app_icon(app: AppHandle, window: RgbaIcon, tray: RgbaIcon) -> Result<(), String> {
+fn set_app_icon(app: AppHandle, window: RgbaIcon, tray: RgbaIcon, ico: Vec<RgbaIcon>) -> Result<(), String> {
+    for i in &ico {
+        check_icon_size(i.width, i.height, i.rgba.len())?;
+    }
+    match write_icon_file(&app, &ico) {
+        Ok(path) => {
+            *app.state::<AppState>().icon_path.lock().unwrap() = Some(path.clone());
+            update_pins(&path);
+        }
+        Err(e) => eprintln!("icon file: {e}"), // not fatal: window and tray still update
+    }
     let window = window.into_image()?;
     for label in ["main", "mini"] {
         if let Some(w) = app.get_webview_window(label) {
@@ -491,6 +505,56 @@ fn match_caption_to_theme(hwnd: Option<isize>, theme: tauri::Result<tauri::Theme
         let page = if theme.ok() == Some(tauri::Theme::Light) { 0xf3f5f8 } else { 0x0b0f17 };
         win::set_caption_color(hwnd, page);
     }
+}
+
+/// Write the icon to `<data>/icons/app-<hash>.ico`. A new name per look,
+/// because Windows caches icons by path; older files are removed.
+fn write_icon_file(app: &AppHandle, ico: &[RgbaIcon]) -> Result<std::path::PathBuf, String> {
+    let images: Vec<icon_file::Rgba> = ico.iter().map(|i| icon_file::Rgba { size: i.width, rgba: &i.rgba }).collect();
+    let bytes = icon_file::encode(&images);
+    // FNV-1a hash of the content → short, stable file name.
+    let hash = bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
+    let dir = app.state::<AppState>().data_dir.join("icons");
+    std::fs::create_dir_all(&dir).map_err(to_err)?;
+    let path = dir.join(format!("app-{hash:016x}.ico"));
+    // Write (or touch, so it counts as newest) this icon.
+    std::fs::write(&path, &bytes).map_err(to_err)?;
+    // Keep the 5 most recent files: a pin may still point at a previous one
+    // for a moment, and deleting a file a pin uses can make Explorer drop the pin.
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(&dir)
+        .map_err(to_err)?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".ico"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0)); // newest first
+    for (_, old) in files.into_iter().skip(5) {
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(path)
+}
+
+/// Point pinned Focus taskbar buttons at our icon file.
+fn update_pins(icon: &std::path::Path) {
+    let exe_name = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "focus.exe".into());
+    if let Err(e) = win::repoint_pinned_icons(&exe_name, &icon.display().to_string()) {
+        eprintln!("pinned icon: {e}");
+    }
+}
+
+/// Background thread: a pin you create while Focus runs gets the exe's icon;
+/// re-point it within a few seconds.
+fn spawn_pin_watcher(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(4));
+        let path = app.state::<AppState>().icon_path.lock().unwrap().clone();
+        if let Some(path) = path {
+            update_pins(&path);
+        }
+    });
 }
 
 #[tauri::command]
@@ -578,6 +642,7 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
         "default_break_min" => int_in(1, 60),
         "hotkey" => value.is_none_or(|v| v.as_str().is_some_and(|s| s.parse::<Shortcut>().is_ok())),
         "day_start_hour" => int_in(0, 12),
+        "icon_style" => value.is_none_or(|v| matches!(v.as_str(), Some("accent" | "mono"))),
         "accent_color" => value.is_none_or(|v| {
             v.as_str().is_some_and(|s| s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
         }),
@@ -813,6 +878,7 @@ pub fn run() {
                 blocks: Mutex::new(blocker::Blocks::default()),
                 token: Mutex::new(token),
                 data_dir: dir.clone(),
+                icon_path: Mutex::new(None),
             });
             backup_db(&app.state::<AppState>());
 
@@ -863,6 +929,7 @@ pub fn run() {
             }
 
             spawn_ticker(app.handle().clone());
+            spawn_pin_watcher(app.handle().clone());
             spawn_tracker(app.handle().clone());
             spawn_blocker(app.handle().clone());
 

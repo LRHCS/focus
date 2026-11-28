@@ -4,7 +4,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BarChart3, CalendarDays, Lightbulb, Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, X, type LucideIcon } from "lucide-react";
 import { ConfirmProvider, Kbd } from "./components/ui";
 import { updateAppIcon } from "./lib/appIcon";
-import { useAccent } from "./lib/theme";
+import { useAccent, useIconStyle } from "./lib/theme";
+import { styledIconSvg } from "./lib/icon";
 import { displaySeconds, formatClock, PHASE_COLOR, PHASE_LABEL, useNow, useTimerState, type TimerState } from "./lib/timer";
 import SessionPage from "./pages/SessionPage";
 import SessionReport from "./pages/SessionReport";
@@ -51,11 +52,12 @@ export default function MainApp() {
   const [collapsed, setCollapsed] = useCollapsed();
   const state = useTimerState();
   const accent = useAccent();
+  const iconStyle = useIconStyle();
 
-  // Window / taskbar / tray icon follow the accent colour.
+  // Window / taskbar / tray / pinned icon follow the icon style and accent.
   useEffect(() => {
-    updateAppIcon(accent).catch((e) => console.error("icon update failed", e));
-  }, [accent]);
+    updateAppIcon(iconStyle, accent).catch((e) => console.error("icon update failed", e));
+  }, [iconStyle, accent]);
 
   // Rust emits "session-ended" with the session id when you click End.
   useEffect(() => {
@@ -124,16 +126,11 @@ export default function MainApp() {
   );
 }
 
-/** The app's mark: a dial with one lit tick. */
+/** The app's mark: the same drawing as the app icon (accent or mono). */
 function Logo() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
-      <rect x="0.5" y="0.5" width="21" height="21" rx="3" fill="var(--accent)" />
-      <circle cx="11" cy="11" r="6" fill="none" stroke="var(--accent-ink)" strokeWidth="1.6" />
-      <line x1="11" y1="11" x2="11" y2="6.5" stroke="var(--accent-ink)" strokeWidth="1.6" strokeLinecap="round" />
-      <circle cx="11" cy="11" r="1.3" fill="var(--accent-ink)" />
-    </svg>
-  );
+  const accent = useAccent();
+  const style = useIconStyle();
+  return <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(styledIconSvg(22, style, accent))}`} width={22} height={22} alt="" />;
 }
 
 function Sidebar(props: {

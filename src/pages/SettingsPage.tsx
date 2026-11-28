@@ -6,8 +6,8 @@ import { Button, PageHeader, Section, Segmented, Switch, TextInput, useConfirm }
 import { addDays, dayKey, dayRange } from "../lib/aggregate";
 import { DEFAULT_SCORE_CONFIG, type ScoreConfig } from "../lib/score";
 import { useScoreSettings, useSetting } from "../lib/settings";
-import { iconSvg } from "../lib/icon";
-import { ACCENT_PRESETS, broadcastAccent, isHex, useAccent } from "../lib/theme";
+import { iconSvg, styledIconSvg, type IconStyle } from "../lib/icon";
+import { ACCENT_PRESETS, broadcastAccent, broadcastIconStyle, isHex, useAccent, useIconStyle } from "../lib/theme";
 import { useNow } from "../lib/timer";
 
 export default function SettingsPage() {
@@ -18,6 +18,7 @@ export default function SettingsPage() {
       <Section title="Appearance">
         <Rows>
           <AccentRow />
+          <IconStyleRow />
         </Rows>
       </Section>
 
@@ -425,7 +426,42 @@ function AccentRow() {
         </div>
       </div>
       {/* Live preview of the app icon in this accent. */}
-      <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconSvg(64, accent))}`} width={64} height={64} alt="App icon preview" className="shrink-0" />
+      <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconSvg(64, accent))}`} width={64} height={64} alt="Accent preview" className="shrink-0" />
     </div>
+  );
+}
+
+/** App icon: accent-coloured, or monochrome like Notion's (white tile, dark dial). */
+function IconStyleRow() {
+  const style = useIconStyle();
+  const accent = useAccent();
+  const [error, setError] = useState<string | null>(null);
+  const choose = async (s: IconStyle) => {
+    try {
+      await invoke("set_setting", { key: "icon_style", value: s });
+      await broadcastIconStyle(s);
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  const option = (s: IconStyle, label: string) => (
+    <button
+      onClick={() => choose(s)}
+      className={`flex items-center gap-2.5 rounded-[3px] border px-3 py-2 text-[13px] transition-colors ${
+        style === s ? "border-accent bg-accent-soft" : "border-line hover:border-line-strong"
+      }`}
+    >
+      <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(styledIconSvg(32, s, accent))}`} width={32} height={32} alt="" />
+      {label}
+    </button>
+  );
+  return (
+    <Row label="App icon" hint="Taskbar, tray, pinned button and the logo here. Mono = white tile with a dark dial." error={error}>
+      <span className="flex gap-2">
+        {option("accent", "Accent")}
+        {option("mono", "Mono")}
+      </span>
+    </Row>
   );
 }

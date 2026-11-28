@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
-import { DEFAULT_ACCENT, inkFor } from "./icon";
+import { DEFAULT_ACCENT, inkFor, type IconStyle } from "./icon";
 import { getSetting } from "./settings";
 
 export const ACCENT_PRESETS: { name: string; hex: string }[] = [
@@ -47,3 +47,18 @@ export function useAccent(): string {
 
 /** Tell every window (including this one) about a new accent. */
 export const broadcastAccent = (hex: string) => emit("accent-changed", hex);
+
+/** App icon style ("icon_style"): accent-coloured or monochrome. Follows changes from other windows. */
+export function useIconStyle(): IconStyle {
+  const [style, setStyle] = useState<IconStyle>("accent");
+  useEffect(() => {
+    getSetting<IconStyle>("icon_style").then((v) => v && setStyle(v));
+    const unlisten = listen<IconStyle>("icon-style-changed", (e) => setStyle(e.payload));
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
+  return style;
+}
+
+export const broadcastIconStyle = (style: IconStyle) => emit("icon-style-changed", style);
