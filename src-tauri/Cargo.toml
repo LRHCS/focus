@@ -1,6 +1,6 @@
 [package]
 name = "focus"
-version = "1.1.1"
+version = "1.1.2"
 description = "Pomodoro study app with tracking, soft blocking and daily feedback"
 authors = []
 edition = "2024"

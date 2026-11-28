@@ -139,7 +139,9 @@ type Page = { id: string; url?: string; properties: Record<string, any> };
 /** A page from a query result → Task. */
 export function parseTask(page: Page, cfg: NotionConfig): Task {
   const title = ((page.properties[cfg.titleProp]?.title ?? []) as RichText).map((t) => t.plain_text).join("").trim();
-  const due: string | null = page.properties[cfg.dueProp]?.date?.start ?? null;
+  // A date range is due at its end; a single date is due on that date.
+  const date = page.properties[cfg.dueProp]?.date;
+  const due: string | null = date?.end ?? date?.start ?? null;
   return { page_id: page.id, title: title || "Untitled", due: due ? due.slice(0, 10) : null, url: page.url ?? null };
 }
 
@@ -152,7 +154,19 @@ export function dueLabel(due: string | null, now: number): string {
   if (days < 0) return `Overdue ${-days} d`;
   if (days === 0) return "Today";
   if (days === 1) return "Tomorrow";
-  return new Date(y, m - 1, d).toLocaleDateString("en", { weekday: "short", day: "numeric" });
+  return `${new Date(y, m - 1, d).toLocaleDateString("en", { weekday: "short" })} ${d}`;
+}
+
+/**
+ * Notion filters and sorts a date range by its start, but a range is due at its
+ * end. So: keep tasks whose due date is within `days` days (unless `all`), and
+ * sort by due date, tasks without one last.
+ */
+export function dueSoon(tasks: Task[], now: number, all = false, days = 7): Task[] {
+  const limit = localDate(now + days * 86_400_000);
+  return tasks
+    .filter((t) => all || (t.due !== null && t.due <= limit))
+    .sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999"));
 }
 
 /** Move the item at `from` to `to` (for reordering the queue). */
@@ -183,7 +197,9 @@ export const notion = {
   schema: async (id: string) => (await request<{ properties: Record<string, PropSchema> }>("GET", `/v1/data_sources/${id}`)).properties,
   tasks: async (cfg: NotionConfig, all = false) => {
     const live = await withLiveDone(cfg);
-    return (await request<{ results: Page[] }>("POST", `/v1/data_sources/${cfg.dataSourceId}/query`, buildQuery(live, Date.now(), all))).results.map((p) => parseTask(p, cfg));
+    const now = Date.now();
+    const pages = (await request<{ results: Page[] }>("POST", `/v1/data_sources/${cfg.dataSourceId}/query`, buildQuery(live, now, all))).results;
+    return dueSoon(pages.map((p) => parseTask(p, cfg)), now, all);
   },
   markDone: async (cfg: NotionConfig, pageId: string) => request("PATCH", `/v1/pages/${pageId}`, doneUpdate((await withLiveDone(cfg)).done)),
 };

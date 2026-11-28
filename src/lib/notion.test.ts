@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildQuery, detectConfig, doneUpdate, dueLabel, move, parseTask, resolveDone, type NotionConfig, type PropSchema } from "./notion";
+import { buildQuery, detectConfig, doneUpdate, dueLabel, dueSoon, move, parseTask, resolveDone, type NotionConfig, type PropSchema } from "./notion";
 
 const cfg = (done: NotionConfig["done"]): NotionConfig => ({ dataSourceId: "ds", dataSourceName: "Tasks", titleProp: "Name", dueProp: "Due", done });
 
@@ -119,10 +119,26 @@ describe("queries and updates", () => {
     expect(parseTask({ id: "x", properties: { Due: { date: null } } }, cfg({ kind: "checkbox", prop: "Done" }))).toEqual({ page_id: "x", title: "Untitled", due: null, url: null });
   });
 
+  it("uses the end of a date range as the due date", () => {
+    const page = (start: string, end: string | null) => ({ id: "r", properties: { Due: { date: { start, end } } } });
+    const c = cfg({ kind: "checkbox", prop: "Done" });
+    expect(parseTask(page("2026-11-20", "2026-12-03"), c).due).toBe("2026-12-03");
+    expect(parseTask(page("2026-11-20", null), c).due).toBe("2026-11-20");
+  });
+
+  it("keeps tasks due within 7 days by their real due date and sorts by it", () => {
+    const t = (page_id: string, due: string | null) => ({ page_id, title: page_id, due, url: null });
+    // "later" started this week (so Notion returned it) but ends next month.
+    const list = [t("later", "2026-12-20"), t("soon", "2026-12-02"), t("late", "2026-11-20"), t("none", null)];
+    expect(dueSoon(list, now).map((x) => x.page_id)).toEqual(["late", "soon"]);
+    expect(dueSoon(list, now, true).map((x) => x.page_id)).toEqual(["late", "soon", "later", "none"]);
+  });
+
   it("labels due dates relative to today", () => {
     expect(dueLabel("2026-11-25", now)).toBe("Overdue 3 d");
     expect(dueLabel("2026-11-28", now)).toBe("Today");
     expect(dueLabel("2026-11-29", now)).toBe("Tomorrow");
+    expect(dueLabel("2026-11-30", now)).toBe("Mon 30");
     expect(dueLabel(null, now)).toBe("");
   });
 });
