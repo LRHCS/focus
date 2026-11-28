@@ -9,7 +9,7 @@ import { useNow } from "../lib/timer";
 export default function SettingsPage() {
   return (
     <>
-      <PageHeader index="05" section="Settings" title="Tune the instrument" description="Saved instantly. Defaults are what the app ships with." />
+      <PageHeader index="06" section="Settings" title="Tune the instrument" description="Saved instantly. Defaults are what the app ships with." />
 
       <Section title="Timer">
         <Rows>

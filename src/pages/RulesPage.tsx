@@ -49,7 +49,7 @@ export default function RulesPage() {
   return (
     <>
       <PageHeader
-        index="04"
+        index="05"
         section="Rules"
         title="What counts as learning"
         description={

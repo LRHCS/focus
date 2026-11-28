@@ -2,20 +2,30 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { CategoryBar, Offenders, ScorePanel, scoreDetail, Timeline, TopList } from "../components/charts";
 import { Button, categoryColor, PageHeader, Panel, Readout, Section, UnclassifiedList } from "../components/ui";
-import { summarize as summarizeBundles } from "../lib/aggregate";
+import { bundles, summarize as summarizeBundles, type SessionBundle } from "../lib/aggregate";
+import { InsightGrid } from "../components/InsightCard";
+import { sessionInsights } from "../lib/insights";
 import { blockScores } from "../lib/score";
-import { getSession, summarize, type SessionDetail } from "../lib/session";
+import { getRange, getSession, summarize, type SessionDetail } from "../lib/session";
 import { useScoreSettings } from "../lib/settings";
 
 /** Report for one session: score, timeline, where the time went, blocks. Insights come in M8. */
 export default function SessionReport({ id, onClose }: { id: number; onClose: () => void }) {
   const [detail, setDetail] = useState<SessionDetail | null>(null);
   const [showEvents, setShowEvents] = useState(false);
+  const [history, setHistory] = useState<SessionBundle[]>([]);
+  const [allInsights, setAllInsights] = useState(false);
   const { config } = useScoreSettings();
   const load = () => getSession(id).then(setDetail);
   useEffect(() => {
     load();
   }, [id]);
+  // The 30 days before this session, to compare with "your usual".
+  useEffect(() => {
+    if (!detail) return;
+    const start = detail.session.started_at;
+    getRange(start - 30 * 86_400_000, start).then((r) => setHistory(bundles(r)));
+  }, [detail?.session.started_at]);
   if (!detail) return null;
 
   const phases = summarize(detail.phases);
@@ -26,6 +36,7 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
     new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined });
   const date = new Date(session.started_at).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
   const min = (ms: number) => Math.round(ms / 60_000);
+  const insights = sessionInsights({ current: detail, history, cfg: config });
 
   return (
     <>
@@ -42,6 +53,14 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
           </span>
         }
       />
+
+      {insights.length > 0 && (
+        <div className="mb-10">
+          <Section title={`Insights · ${insights.length}`} description="What the data says about this session — strongest first.">
+            <InsightGrid items={insights} initial={4} expanded={allInsights} onToggle={() => setAllInsights(!allInsights)} />
+          </Section>
+        </div>
+      )}
 
       <ScorePanel s={{ ...sum, detail: scoreDetail(score) }} />
 
