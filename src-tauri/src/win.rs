@@ -133,3 +133,19 @@ pub fn force_foreground(hwnd: isize) {
         }
     }
 }
+
+/// Windows 11 draws a 1 px accent/grey border around frameless windows (part of
+/// the drop shadow). Set its colour to "none": the border disappears, the
+/// shadow and rounded corners stay. Harmless on Windows 10 (call just fails).
+pub fn remove_border(hwnd: isize) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR};
+    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            HWND(hwnd as *mut _),
+            DWMWA_BORDER_COLOR,
+            &DWMWA_COLOR_NONE as *const u32 as *const _,
+            size_of::<u32>() as u32,
+        )
+    };
+}

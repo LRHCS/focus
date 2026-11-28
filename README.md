@@ -9,7 +9,7 @@ Pomodoro study app for Windows 11 with activity tracking, soft blocking and sess
    npm.cmd install
    npm.cmd run tauri build
    ```
-   The installer is `src-tauri\target\release\bundle\msi\Focus_1.0.0_x64_en-US.msi`.
+   The installer is `src-tauri\target\release\bundle\msi\Focus_<version>_x64_en-US.msi`.
 2. Double-click it. Windows SmartScreen may say "Windows protected your PC" because the installer isn't code-signed (that costs money and is pointless for a personal app): click **More info → Run anyway**.
 3. Start **Focus** from the Start menu. In **Settings → System**, turn on **Start with Windows** so it's always running (quietly in the tray) and the extension stays connected.
 4. Set up the Chrome extension (next section).

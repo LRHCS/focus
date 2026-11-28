@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Focus app icon: the dial mark from the sidebar logo. Source for `tauri icon`. -->
-  <rect x="32" y="32" width="960" height="960" rx="200" fill="#c6f432"/>
-  <g fill="none" stroke="#0b0f17" stroke-linecap="round">
-    <circle cx="512" cy="540" r="270" stroke-width="64"/>
-    <line x1="512" y1="540" x2="512" y2="350" stroke-width="64"/>
-    <line x1="512" y1="170" x2="512" y2="230" stroke-width="56"/>
-  </g>
-  <circle cx="512" cy="540" r="52" fill="#0b0f17"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="225" fill="#c6f432"/><circle cx="512" cy="543" r="297" fill="none" stroke="#0b0f17" stroke-width="92"/><line x1="512" y1="543" x2="512" y2="359" stroke="#0b0f17" stroke-width="92" stroke-linecap="round"/><circle cx="512" cy="543" r="78" fill="#0b0f17"/><line x1="512" y1="102" x2="512" y2="86" stroke="#0b0f17" stroke-width="92" stroke-linecap="round"/></svg>

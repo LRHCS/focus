@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BarChart3, CalendarDays, Lightbulb, Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, X, type LucideIcon } from "lucide-react";
 import { ConfirmProvider, Kbd } from "./components/ui";
+import { updateAppIcon } from "./lib/appIcon";
+import { useAccent } from "./lib/theme";
 import { displaySeconds, formatClock, PHASE_COLOR, PHASE_LABEL, useNow, useTimerState, type TimerState } from "./lib/timer";
 import SessionPage from "./pages/SessionPage";
 import SessionReport from "./pages/SessionReport";
@@ -48,6 +50,12 @@ export default function MainApp() {
   const [reportId, setReportId] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useCollapsed();
   const state = useTimerState();
+  const accent = useAccent();
+
+  // Window / taskbar / tray icon follow the accent colour.
+  useEffect(() => {
+    updateAppIcon(accent).catch((e) => console.error("icon update failed", e));
+  }, [accent]);
 
   // Rust emits "session-ended" with the session id when you click End.
   useEffect(() => {

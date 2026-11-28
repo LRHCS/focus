@@ -6,12 +6,20 @@ import { Button, PageHeader, Section, Segmented, Switch, TextInput, useConfirm }
 import { addDays, dayKey, dayRange } from "../lib/aggregate";
 import { DEFAULT_SCORE_CONFIG, type ScoreConfig } from "../lib/score";
 import { useScoreSettings, useSetting } from "../lib/settings";
+import { iconSvg } from "../lib/icon";
+import { ACCENT_PRESETS, broadcastAccent, isHex, useAccent } from "../lib/theme";
 import { useNow } from "../lib/timer";
 
 export default function SettingsPage() {
   return (
     <>
       <PageHeader index="06" section="Settings" title="Tune the instrument" description="Saved instantly. Defaults are what the app ships with." />
+
+      <Section title="Appearance">
+        <Rows>
+          <AccentRow />
+        </Rows>
+      </Section>
 
       <Section title="System">
         <Rows>
@@ -353,5 +361,71 @@ function ExportCsv() {
         {result && <p className={`mt-3 text-[12.5px] ${result.ok ? "text-muted" : "text-danger"}`}>{result.text}</p>}
       </div>
     </Rows>
+  );
+}
+
+/** Accent colour: presets + any colour. Saved, applied to every window, and used for the app icon. */
+function AccentRow() {
+  const accent = useAccent();
+  const [draft, setDraft] = useState(accent);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => setDraft(accent), [accent]);
+
+  const choose = async (hex: string) => {
+    if (!isHex(hex)) return setError("Use a colour like #c6f432.");
+    try {
+      await invoke("set_setting", { key: "accent_color", value: hex.toLowerCase() });
+      await broadcastAccent(hex.toLowerCase());
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  return (
+    <div className="flex items-start gap-8 px-1 py-4">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">Accent colour</div>
+        <div className="mt-1 max-w-md text-[12.5px] text-muted">
+          Buttons, the active page, the timer and the app icon (window, taskbar, tray). The icon of the installed .exe in the Start menu
+          keeps the default.
+        </div>
+        {error && <div className="mt-1 text-[12.5px] text-danger">{error}</div>}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {ACCENT_PRESETS.map((p) => (
+            <button
+              key={p.hex}
+              onClick={() => choose(p.hex)}
+              title={p.name}
+              aria-label={`${p.name} accent`}
+              className={`h-7 w-7 rounded-[3px] transition-transform hover:scale-110 ${accent === p.hex ? "ring-2 ring-fg ring-offset-2 ring-offset-page" : ""}`}
+              style={{ background: p.hex }}
+            />
+          ))}
+          <span className="mx-1 h-5 w-px bg-line" />
+          {/* Native colour picker + hex field for any other colour. */}
+          <input
+            type="color"
+            value={isHex(draft) ? draft : accent}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => draft !== accent && choose(draft)}
+            aria-label="Custom accent colour"
+            className="h-7 w-9 cursor-default rounded-[3px] border border-line bg-transparent p-0.5"
+          />
+          <span className="w-24">
+            <TextInput
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && choose(draft)}
+              onBlur={() => draft !== accent && choose(draft)}
+              className="h-7 font-mono text-[12px]"
+              spellCheck={false}
+            />
+          </span>
+        </div>
+      </div>
+      {/* Live preview of the app icon in this accent. */}
+      <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(iconSvg(64, accent))}`} width={64} height={64} alt="App icon preview" className="shrink-0" />
+    </div>
   );
 }

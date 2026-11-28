@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ArrowLeft, ShieldAlert, Unlock } from "lucide-react";
 import { Button, Kbd } from "./components/ui";
+import { useAccent } from "./lib/theme";
 import { useNow } from "./lib/timer";
 
 /** Mirrors `blocker::Pending` in src-tauri/src/blocker.rs. */
@@ -12,6 +13,7 @@ const OVERRIDE_DELAY_MS = 10_000;
 
 /** Full-screen, semi-transparent block screen shown over a blocked app. */
 export default function OverlayApp() {
+  useAccent();
   const [block, setBlock] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
   const now = useNow(200);

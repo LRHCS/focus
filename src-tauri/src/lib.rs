@@ -159,7 +159,10 @@ fn open_mini(app: &AppHandle) -> tauri::Result<()> {
         let y = (area.position.y as f64 + area.size.height as f64) / scale - MINI_H - 16.0;
         builder = builder.position(x, y);
     }
-    builder.build()?;
+    let mini = builder.build()?;
+    if let Ok(hwnd) = mini.hwnd() {
+        win::remove_border(hwnd.0 as isize);
+    }
     Ok(())
 }
 
@@ -435,6 +438,38 @@ fn start_from_tray(app: &AppHandle) {
     });
 }
 
+#[derive(serde::Deserialize)]
+struct RgbaIcon {
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+}
+
+impl RgbaIcon {
+    fn into_image(self) -> Result<tauri::image::Image<'static>, String> {
+        if self.width == 0 || self.width > 512 || self.rgba.len() != (self.width * self.height * 4) as usize {
+            return Err("invalid icon size".into());
+        }
+        Ok(tauri::image::Image::new_owned(self.rgba, self.width, self.height))
+    }
+}
+
+/// The UI renders the icon in your accent colour; this puts it on the window /
+/// taskbar and the tray. (The .exe's own icon can't change at runtime.)
+#[tauri::command]
+fn set_app_icon(app: AppHandle, window: RgbaIcon, tray: RgbaIcon) -> Result<(), String> {
+    let window = window.into_image()?;
+    for label in ["main", "mini"] {
+        if let Some(w) = app.get_webview_window(label) {
+            w.set_icon(window.clone()).map_err(to_err)?;
+        }
+    }
+    if let Some(t) = app.tray_by_id("main") {
+        t.set_icon(Some(tray.into_image()?)).map_err(to_err)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn get_autostart(app: AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
@@ -520,6 +555,9 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
         "default_break_min" => int_in(1, 60),
         "hotkey" => value.is_none_or(|v| v.as_str().is_some_and(|s| s.parse::<Shortcut>().is_ok())),
         "day_start_hour" => int_in(0, 12),
+        "accent_color" => value.is_none_or(|v| {
+            v.as_str().is_some_and(|s| s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
+        }),
         "score_config" => value.is_none_or(valid_score_config),
         _ => return Err(format!("unknown setting: {key}")),
     };
@@ -790,6 +828,13 @@ pub fn run() {
                 })
                 .build(app)?;
 
+            // No Windows border around the frameless main window (shadow stays).
+            if let Some(main) = app.get_webview_window("main") {
+                if let Ok(hwnd) = main.hwnd() {
+                    win::remove_border(hwnd.0 as isize);
+                }
+            }
+
             spawn_ticker(app.handle().clone());
             spawn_tracker(app.handle().clone());
             spawn_blocker(app.handle().clone());
@@ -838,6 +883,7 @@ pub fn run() {
             get_range,
             export_csv,
             get_autostart,
+            set_app_icon,
             set_autostart,
             get_session
         ])
@@ -876,6 +922,9 @@ mod tests {
         assert!(check_setting("score_config", Some(&json!("nope"))).is_err());
         assert!(check_setting("day_start_hour", Some(&json!(4))).is_ok());
         assert!(check_setting("day_start_hour", Some(&json!(13))).is_err());
+        assert!(check_setting("accent_color", Some(&json!("#C6F432"))).is_ok());
+        assert!(check_setting("accent_color", Some(&json!("red"))).is_err());
+        assert!(check_setting("accent_color", Some(&json!("#12345g"))).is_err());
     }
 
     #[test]

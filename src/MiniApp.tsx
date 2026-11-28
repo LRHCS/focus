@@ -5,6 +5,7 @@ import { beep } from "./lib/beep";
 import { blockScores, type ScoreBreakdown } from "./lib/score";
 import { getSession } from "./lib/session";
 import { getSetting, useScoreSettings } from "./lib/settings";
+import { useAccent } from "./lib/theme";
 import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, useTimerState } from "./lib/timer";
 
 /** How long the measured block score stays on screen after a focus block ends. */
@@ -12,6 +13,7 @@ const BLOCK_SCORE_MS = 10_000;
 
 /** The small always-on-top timer window. The background is a drag handle. */
 export default function MiniApp() {
+  useAccent();
   const state = useTimerState();
   const now = useNow();
 
@@ -49,7 +51,7 @@ export default function MiniApp() {
   const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
 
   return (
-    <div data-tauri-drag-region className="relative flex h-screen select-none flex-col border border-line bg-page px-4 pb-3 pt-3.5">
+    <div data-tauri-drag-region className="relative flex h-screen select-none flex-col bg-page px-4 pb-3 pt-3.5">
       {/* Progress as a row of segments, like a level meter. */}
       <div className="absolute inset-x-0 top-0 flex h-[3px] gap-px">
         {Array.from({ length: 24 }, (_, i) => (
