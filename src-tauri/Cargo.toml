@@ -1,6 +1,6 @@
 [package]
 name = "focus"
-version = "1.1.6"
+version = "1.2.0"
 description = "Pomodoro study app with tracking, soft blocking and daily feedback"
 authors = []
 edition = "2024"
@@ -13,6 +13,11 @@ edition = "2024"
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "focus_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# The "Focus Social" build: login callback route + opening the sign-in page.
+# `npm run social:build` turns it on; the offline build leaves it off.
+social = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

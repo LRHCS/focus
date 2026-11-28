@@ -1,19 +1,25 @@
 {
   "name": "focus",
   "private": true,
-  "version": "1.1.6",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "dev:social": "vite --mode social",
+    "build:social": "tsc && vite build --mode social",
     "preview": "vite preview",
     "tauri": "tauri",
+    "social:dev": "tauri dev --config src-tauri/tauri.social.conf.json --features social",
+    "social:build": "tauri build --config src-tauri/tauri.social.conf.json --features social",
+    "release": "tauri build && npm run social:build",
     "test": "vitest run --passWithNoTests",
     "icons": "node scripts/make-icons.ts"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@supabase/supabase-js": "^2.119.2",
     "@tauri-apps/api": "~2.11.1",
     "@tauri-apps/plugin-dialog": "~2.7.0",
     "lucide-react": "^1.83.0",

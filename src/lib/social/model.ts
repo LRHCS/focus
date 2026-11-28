@@ -1,0 +1,102 @@
+/**
+ * Focus Social (milestone 11): the pure part — rows as they come from Supabase
+ * (supabase/schema.sql), and what the Friends page computes from them.
+ * Tested in model.test.ts; the network calls are in api.ts.
+ */
+import { addDays, type DayPoint } from "../aggregate";
+import type { TimerState } from "../timer";
+
+export type Profile = { id: string; username: string; display_name: string | null };
+export type Friendship = { requester: string; addressee: string; status: "pending" | "accepted" };
+export type DayStat = { user_id: string; day: string; focus_ms: number; pomodoros: number; score: number | null };
+export type LivePhase = "focus" | "break" | "waiting" | "paused";
+export type LiveRow = { user_id: string; phase: LivePhase | null; label: string | null; ends_at: string | null; updated_at: string };
+
+/** 3–20 lowercase letters, digits or _ (same check as the database). */
+export const USERNAME = /^[a-z0-9_]{3,20}$/;
+
+/** A live status not refreshed for this long counts as offline (app closed, PC asleep). */
+export const LIVE_STALE_MS = 3 * 60_000;
+
+/** Window event fired after you pick a username, so publishing can start. */
+export const PROFILE_CREATED = "focus-profile-created";
+
+export const nameOf = (p: Profile) => p.display_name || p.username;
+
+/** Who is a friend, who asked me, whom I asked. */
+export function friendLists(rows: Friendship[], me: string) {
+  const other = (f: Friendship) => (f.requester === me ? f.addressee : f.requester);
+  return {
+    friends: rows.filter((f) => f.status === "accepted").map(other),
+    incoming: rows.filter((f) => f.status === "pending" && f.addressee === me).map((f) => f.requester),
+    outgoing: rows.filter((f) => f.status === "pending" && f.requester === me).map((f) => f.addressee),
+  };
+}
+
+/** Monday of the week a study day ("YYYY-MM-DD") is in. */
+export function weekStart(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  const weekday = (new Date(y, m - 1, d).getDay() + 6) % 7; // Mon = 0 … Sun = 6
+  return addDays(day, -weekday);
+}
+
+export type RankRow = { profile: Profile; focusMs: number; pomodoros: number; score: number | null; rank: number; me: boolean };
+
+/**
+ * This week's ranking (Monday → `today`) by focus time. Score is the week's
+ * average weighted by focus time. Equal focus time = equal rank (1, 1, 3).
+ */
+export function weeklyRanking(people: Profile[], stats: DayStat[], me: string, today: string): RankRow[] {
+  const from = weekStart(today);
+  const rows = people.map((profile) => {
+    const days = stats.filter((s) => s.user_id === profile.id && s.day >= from && s.day <= today);
+    const focusMs = days.reduce((sum, s) => sum + s.focus_ms, 0);
+    const scored = days.filter((s) => s.score !== null && s.focus_ms > 0);
+    const scoredMs = scored.reduce((sum, s) => sum + s.focus_ms, 0);
+    return {
+      profile,
+      focusMs,
+      pomodoros: days.reduce((sum, s) => sum + s.pomodoros, 0),
+      score: scoredMs ? Math.round(scored.reduce((sum, s) => sum + s.score! * s.focus_ms, 0) / scoredMs) : null,
+      rank: 0,
+      me: profile.id === me,
+    };
+  });
+  rows.sort((a, b) => b.focusMs - a.focusMs || a.profile.username.localeCompare(b.profile.username));
+  rows.forEach((r, i) => (r.rank = i > 0 && r.focusMs === rows[i - 1].focusMs ? rows[i - 1].rank : i + 1));
+  return rows;
+}
+
+/** "Focusing · 12 min left", or null when not studying / offline. */
+export function liveText(row: LiveRow | undefined, now: number): string | null {
+  if (!row?.phase || now - Date.parse(row.updated_at) > LIVE_STALE_MS) return null;
+  const left = row.ends_at ? Math.ceil((Date.parse(row.ends_at) - now) / 60_000) : null;
+  const time = left !== null && left > 0 ? ` · ${left} min left` : "";
+  switch (row.phase) {
+    case "focus":
+      return `Focusing${time}`;
+    case "break":
+      return `On a break${time}`;
+    case "paused":
+      return "Paused";
+    case "waiting":
+      return "Between blocks";
+  }
+}
+
+/** What to publish about the running session (all null = not studying). */
+export function liveFromTimer(state: TimerState): { phase: LivePhase | null; label: string | null; ends_at: string | null } {
+  if (!state) return { phase: null, label: null, ends_at: null };
+  return {
+    phase: state.paused ? "paused" : state.kind,
+    label: state.task_label ? state.task_label.slice(0, 200) : null,
+    ends_at: state.ends_at && !state.paused ? new Date(state.ends_at).toISOString() : null,
+  };
+}
+
+/** Days to upload: ones with focus time (empty days stay unsent). */
+export function statsFromSeries(series: DayPoint[]): Omit<DayStat, "user_id">[] {
+  return series
+    .filter((p) => p.focusMs > 0)
+    .map((p) => ({ day: p.day, focus_ms: Math.min(86_400_000, Math.round(p.focusMs)), pomodoros: p.focusBlocks, score: p.score }));
+}

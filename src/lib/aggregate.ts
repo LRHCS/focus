@@ -155,7 +155,7 @@ export function summarize(list: SessionBundle[], cfg: ScoreConfig = DEFAULT_SCOR
 
 // ---------- history ----------
 
-export type DayPoint = { day: string; focusMin: number; score: number | null; focusBlocks: number; sessions: number };
+export type DayPoint = { day: string; focusMs: number; focusMin: number; score: number | null; focusBlocks: number; sessions: number };
 
 /** One point per day from `firstDay` for `days` days; empty days are zeros. */
 export function dailySeries(
@@ -173,6 +173,6 @@ export function dailySeries(
   return Array.from({ length: days }, (_, i) => {
     const day = addDays(firstDay, i);
     const s = summarize(byDay.get(day) ?? [], cfg);
-    return { day, focusMin: Math.round(s.focusMs / 60_000), score: s.score, focusBlocks: s.focusBlocksCompleted, sessions: s.sessions };
+    return { day, focusMs: s.focusMs, focusMin: Math.round(s.focusMs / 60_000), score: s.score, focusBlocks: s.focusBlocksCompleted, sessions: s.sessions };
   });
 }

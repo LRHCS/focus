@@ -7,6 +7,18 @@
 
 use std::mem::size_of;
 use windows::core::PWSTR;
+
+/// Open an http(s) URL in the default browser (ShellExecuteW "open").
+/// Callers check the URL first; see `open_sign_in` in lib.rs.
+pub fn open_url(url: &str) -> Result<(), String> {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    // Rust note: `unsafe` because this calls straight into the Windows API.
+    let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+    // ShellExecute returns a value > 32 on success.
+    if result.0 as isize > 32 { Ok(()) } else { Err("couldn't open the browser".into()) }
+}
 use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::System::SystemInformation::GetTickCount;

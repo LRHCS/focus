@@ -227,8 +227,15 @@ Each one ends with: run it → verify → `git commit` → I tell you what to te
 | 8 | **Insights engine:** per-session cards in the report + cross-session Insights tab, each with Vitest tests on hand-made fixtures, plus a dev-only "preview with sample data" switch (generated in memory, never written to the database) so the cross-session cards can be checked before you have weeks of real data | Tests pass; each card shows on fixture data and is hidden when there isn't enough data |
 | 9 | **Polish:** start with Windows, tray "Start focus", CSV export (sessions / phases / events / blocks for a date range), `.msi` via WiX, README (setup, extension load-unpacked, score formula) | The `.msi` installs on your PC and the app works after a reboot |
 | 10 | **Notion tasks** (§9): connect, pick database + properties, due-task picker, task queue in the session, ✓ Done writes back to Notion, time per task in the report | A task marked done in the mini timer is done in Notion; the report shows minutes per task |
+| 11 | **Focus Social: accounts + friends** (§10): two installers (offline / Social), Supabase schema with row-level security, sign-in (email + password, Google, GitHub), usernames, friend requests, this week's ranking by focus time, live "studying now" | Two people sign in, become friends, and each sees the other's week and live status; the offline MSI has no social code |
+| 12 | **Study together:** rooms with a shared timer the host runs; everyone in the room follows the same phases and sees who's in | Two PCs in one room switch to break at the same moment |
+| 13 | **Streaks + challenges:** daily study streaks, weekly goals, small challenges between friends | A streak survives a day boundary at 04:00 and breaks after a day without focus |
 
 ---
+
+## 10. Focus Social (milestones 11–13)
+
+Decisions (Nov 28): **Supabase** (hosted Postgres + auth + RLS, your own free project). Sign-in with **email + password, Google, GitHub**. Shared with accepted friends only: per day focus time, pomodoros, score; live phase, end time and label. Ranking by **weekly focus time** (Mon → today), score as an extra column. **Two installers**: the offline one is everything up to M10 and contains no social code (Vite drops it; the Rust callback route is behind the `social` cargo feature); "Focus Social" adds the Friends page. Rooms (M12) use a shared timer run by the host.
 
 ## 9. Notion task integration (milestone 10, after the core)
 

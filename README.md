@@ -1,6 +1,6 @@
 # Focus
 
-Pomodoro study app for Windows 11 with activity tracking, soft blocking and session insights. Everything stays local. See [PLAN.md](PLAN.md).
+Pomodoro study app for Windows 11 with activity tracking, soft blocking and session insights. Everything stays local (the optional Focus Social build adds friends and rankings, see the end). See [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -80,3 +80,37 @@ The one part of the app that uses the internet: it reads task titles, due dates 
 4. Pick the database. Title, due date and the done property are detected: a checkbox, a status plus the group that means done (e.g. "Complete": every option in it counts, and Done sets the one named like done), or a select plus its done option. Check them, click Test, then Save.
 
 Starting a session lists open tasks due in the next 7 days (overdue included), or all open tasks. The ones you pick become a queue. While the session runs, **✓ Done** (main window or mini timer) ticks the task off in Notion and starts the next one. **Skip** moves it to the end of the queue. If Notion can't be reached, Done is saved locally and retried every minute. The report shows focus time per task.
+
+## Focus Social (login, friends, ranking)
+
+There are two installers:
+
+| Installer | What it is |
+|---|---|
+| `Focus_<version>_x64_en-US.msi` | Everything above. Offline apart from Notion; contains no login or social code at all. |
+| `Focus Social_<version>_x64_en-US.msi` | The same, plus a **Friends** page: sign in, add friends, this week's ranking, who's studying now. |
+
+Both use the same data folder, so switching keeps your history. Run only one at a time.
+
+**What Focus Social shares, and with whom:** per study day your focus time, completed focus blocks and focus score; while a session runs, its phase, end time and label. Only you and friends you've accepted can read it (row-level security in [`supabase/schema.sql`](supabase/schema.sql)). Apps, sites, window titles, events and blocks never leave the PC.
+
+### Set up the backend (once)
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. **SQL Editor** → paste all of `supabase/schema.sql` → Run.
+3. **Authentication → URL Configuration → Redirect URLs**: add `http://127.0.0.1:47821/auth/callback`.
+4. **Authentication → Sign In / Providers**:
+   - **Email**: on. Keep "Confirm email" on (new accounts get a link) or turn it off for quicker testing.
+   - **GitHub**: create an OAuth app at github.com/settings/developers with callback URL `https://<project>.supabase.co/auth/v1/callback`, paste its client ID and secret into Supabase.
+   - **Google**: in Google Cloud Console create an OAuth client (type "Web application") with the same callback URL as an authorised redirect URI, paste ID and secret into Supabase.
+5. Copy `.env.social.local.example` to `.env.social.local` and fill in the project URL and the **anon / publishable** key from **Project Settings → API**. (The anon key is meant to ship in apps; never use the service_role key.)
+
+### Build
+
+```powershell
+npm.cmd run social:build   # Focus Social only
+npm.cmd run release        # both installers
+npm.cmd run social:dev     # run the Social build in development
+```
+
+Google and GitHub sign-in open your browser; it comes back to the app's local server (`127.0.0.1:47821/auth/callback`, the port the Chrome extension also uses) and the app finishes signing in by itself.

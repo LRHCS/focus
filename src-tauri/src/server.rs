@@ -11,6 +11,10 @@
 //!   POST /tab   ← the active tab's domain + title, and whether any tab plays audio
 //!               → { block: true } if the extension should show its block page
 //!   POST /block ← the choice made on the block page ("returned" / "overrode")
+//!   GET  /auth/callback?code=… (Focus Social build only) ← the browser comes
+//!               back here after "Sign in with Google/GitHub"; the code goes to
+//!               the main window, which trades it for a session (PKCE, so the
+//!               code is useless to anyone else). No token needed: it's a redirect.
 //!
 //! Rust note: `async fn` handlers run on Tauri's built-in async runtime (tokio);
 //! `.await` pauses a handler without blocking a thread.
@@ -195,13 +199,52 @@ async fn post_block(State(app): State<AppHandle>, headers: HeaderMap, Json(choic
     Ok(StatusCode::NO_CONTENT)
 }
 
+// Used by the Social build's callback route (and the tests).
+#[cfg_attr(not(feature = "social"), allow(dead_code))]
+/// A Supabase PKCE auth code: a UUID-like string. Anything else is ignored.
+fn is_auth_code(code: &str) -> bool {
+    (8..=200).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+#[cfg_attr(not(feature = "social"), allow(dead_code))]
+/// Page the browser shows after signing in.
+fn callback_page(ok: bool) -> String {
+    let (title, text) = if ok {
+        ("Signed in", "You're signed in to Focus. You can close this tab.")
+    } else {
+        ("Sign-in failed", "Focus didn't get a sign-in code. Close this tab and try again in the app.")
+    };
+    format!(
+        "<!doctype html><meta charset=utf-8><title>{title}</title>\
+         <body style=\"font:16px system-ui;background:#0b0f17;color:#e6e9ef;display:grid;place-items:center;height:100vh;margin:0\">\
+         <div><h1 style=\"font-size:20px\">{title}</h1><p>{text}</p></div>"
+    )
+}
+
+#[cfg(feature = "social")]
+async fn auth_callback(
+    State(app): State<AppHandle>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Html<String> {
+    use tauri::Emitter;
+    let code = q.get("code").filter(|c| is_auth_code(c));
+    if let Some(code) = code {
+        let _ = app.emit("oauth-code", code.clone());
+        crate::show_main(&app);
+    }
+    axum::response::Html(callback_page(code.is_some()))
+}
+
 /// Start the server. Runs until the app quits.
 pub async fn run(app: AppHandle) {
     let router = Router::new()
         .route("/state", get(get_state))
         .route("/tab", post(post_tab))
-        .route("/block", post(post_block))
-        .with_state(app.clone());
+        .route("/block", post(post_block));
+    // `#[cfg]` on a statement: this line only exists in the Social build.
+    #[cfg(feature = "social")]
+    let router = router.route("/auth/callback", get(auth_callback));
+    let router = router.with_state(app.clone());
     loop {
         match tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await {
             Ok(listener) => {
@@ -238,6 +281,15 @@ mod tests {
         assert!(authorized(Some("chrome-extension://abcdef"), Some("Bearer abc"), "abc"));
         assert!(!authorized(Some("https://evil.example"), Some("Bearer abc"), "abc"));
         assert!(!authorized(Some("null"), Some("Bearer abc"), "abc"));
+    }
+
+    #[test]
+    fn only_code_like_strings_count_as_auth_codes() {
+        assert!(is_auth_code("4f1c2a9e-77b0-4c8e-9d43-1b2f0c6e8a11"));
+        assert!(!is_auth_code("short"));
+        assert!(!is_auth_code("<script>alert(1)</script>"));
+        assert!(!is_auth_code(&"a".repeat(201)));
+        assert!(callback_page(true).contains("Signed in"));
     }
 
     #[test]

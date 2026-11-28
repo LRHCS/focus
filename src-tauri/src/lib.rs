@@ -846,6 +846,30 @@ fn show_main_window(app: AppHandle) {
     show_main(&app);
 }
 
+/// Open the Supabase sign-in page (Google / GitHub) in the default browser.
+/// Only that one kind of URL is accepted, and only in the Social build.
+#[tauri::command]
+fn open_sign_in(url: String) -> Result<(), String> {
+    if !cfg!(feature = "social") {
+        return Err("Sign-in is only in Focus Social.".into());
+    }
+    if !is_sign_in_url(&url) {
+        return Err("not a Supabase sign-in URL".into());
+    }
+    win::open_url(&url)
+}
+
+/// `https://<project>.supabase.co/auth/v1/authorize?…` and nothing else.
+fn is_sign_in_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let Some((host, path)) = rest.split_once('/') else { return false };
+    let project = host.strip_suffix(".supabase.co").unwrap_or("");
+    !project.is_empty()
+        && project.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && path.starts_with("auth/v1/authorize?")
+        && url.len() <= 4_000
+}
+
 #[tauri::command]
 fn notion_disconnect() -> Result<(), String> {
     notion::delete_secret()
@@ -1112,6 +1136,7 @@ pub fn run() {
             resolve_block,
             get_range,
             export_csv,
+            open_sign_in,
             get_autostart,
             set_app_icon,
             set_autostart,
@@ -1134,7 +1159,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_setting, clean_pattern};
+    use super::{check_setting, clean_pattern, is_sign_in_url};
     use serde_json::json;
 
     #[test]
@@ -1147,6 +1172,17 @@ mod tests {
         assert!(check_setting("idle_minutes", Some(&json!(0))).is_err());
         assert!(check_setting("idle_minutes", Some(&json!(2.5))).is_err());
         assert!(check_setting("default_focus_min", Some(&json!(181))).is_err());
+    }
+
+    #[test]
+    fn only_supabase_sign_in_urls_are_opened() {
+        assert!(is_sign_in_url("https://abcd1234.supabase.co/auth/v1/authorize?provider=github&code_challenge=x"));
+        assert!(!is_sign_in_url("http://abcd1234.supabase.co/auth/v1/authorize?provider=github"));
+        assert!(!is_sign_in_url("https://evil.com/auth/v1/authorize?x"));
+        assert!(!is_sign_in_url("https://evil.com#.supabase.co/auth/v1/authorize?x"));
+        assert!(!is_sign_in_url("https://a@b.supabase.co/auth/v1/authorize?x"));
+        assert!(!is_sign_in_url("https://abcd.supabase.co/rest/v1/profiles"));
+        assert!(!is_sign_in_url("file:///C:/Windows/System32/calc.exe"));
     }
 
     #[test]
