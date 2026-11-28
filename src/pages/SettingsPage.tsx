@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, Download, Eye, EyeOff, RefreshCw } from "lucide-react";
-import { Button, PageHeader, Section, Segmented, Select, Switch, TextInput, useConfirm } from "../components/ui";
+import { Button, PageHeader, Section, Segmented, Select, Switch, Tabs, TextInput, useConfirm, useRemembered } from "../components/ui";
 import { detectConfig, doneOption, notion, sourceName, type DoneMapping, type NotionConfig, type PropSchema } from "../lib/notion";
 import { addDays, dayKey, dayRange } from "../lib/aggregate";
 import { DEFAULT_SCORE_CONFIG, withDefaults, type ScoreConfig } from "../lib/score";
@@ -11,89 +11,111 @@ import { iconSvg, styledIconSvg, type IconStyle } from "../lib/icon";
 import { ACCENT_PRESETS, broadcastAccent, broadcastIconStyle, isHex, useAccent, useIconStyle } from "../lib/theme";
 import { useNow } from "../lib/timer";
 
+const TABS = [
+  { value: "general", label: "General" },
+  { value: "tracking", label: "Tracking" },
+  { value: "score", label: "Focus score" },
+  { value: "notion", label: "Notion" },
+  { value: "data", label: "Data" },
+] as const;
+type Tab = (typeof TABS)[number]["value"];
+
 export default function SettingsPage() {
+  const [tab, setTab] = useRemembered<Tab>("settings-tab", "general", TABS.map((t) => t.value));
   return (
     <>
       <PageHeader index="06" section="Settings" title="Tune the instrument" description="Saved instantly. Defaults are what the app ships with." />
+      <Tabs tabs={[...TABS]} value={tab} onChange={setTab} />
 
-      <Section title="Appearance">
-        <Rows>
-          <AccentRow />
-          <IconStyleRow />
-        </Rows>
-      </Section>
+      <div role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === "general" && (
+          <>
+            <Section title="Appearance">
+              <Rows>
+                <AccentRow />
+                <IconStyleRow />
+              </Rows>
+            </Section>
 
-      <Section title="System">
-        <Rows>
-          <AutostartRow />
-        </Rows>
-      </Section>
+            <Section title="Timer">
+              <Rows>
+                <NumberRow settingKey="default_focus_min" label="Default focus length" hint="Pre-filled when you start a session." fallback={25} min={1} max={180} unit="min" />
+                <NumberRow settingKey="default_break_min" label="Default break length" fallback={5} min={1} max={60} unit="min" />
+                <BoolRow settingKey="sound" fallback label="Sound at phase changes" hint="A short chime when a focus block or break ends." />
+                <HotkeyRow />
+              </Rows>
+            </Section>
 
-      <Section title="Timer">
-        <Rows>
-        <NumberRow settingKey="default_focus_min" label="Default focus length" hint="Pre-filled when you start a session." fallback={25} min={1} max={180} unit="min" />
-        <NumberRow settingKey="default_break_min" label="Default break length" fallback={5} min={1} max={60} unit="min" />
-        <BoolRow settingKey="sound" fallback label="Sound at phase changes" hint="A short chime when a focus block or break ends." />
-        <HotkeyRow />
-        </Rows>
-      </Section>
+            <Section title="System">
+              <Rows>
+                <AutostartRow />
+                <NumberRow
+                  settingKey="day_start_hour"
+                  label="A day starts at"
+                  hint="Sessions before this hour count for the day before (late-night studying). 4 = 04:00."
+                  fallback={4}
+                  min={0}
+                  max={12}
+                  unit="h"
+                />
+              </Rows>
+            </Section>
+          </>
+        )}
 
-      <Section title="Tracking">
-        <Rows>
-        <NumberRow
-          settingKey="idle_minutes"
-          label="Idle after"
-          hint="Without keyboard or mouse input. A fullscreen window or a Chrome tab playing sound never counts as idle."
-          fallback={2}
-          min={1}
-          max={30}
-          unit="min"
-        />
-        <BoolRow
-          settingKey="store_titles"
-          fallback
-          label="Store window titles"
-          hint="Titles can contain file names, chat names or email subjects. Off = only the app name (and in Chrome the site's domain) is saved."
-        />
-        </Rows>
-      </Section>
+        {tab === "tracking" && (
+          <>
+            <Section title="Tracking">
+              <Rows>
+                <NumberRow
+                  settingKey="idle_minutes"
+                  label="Idle after"
+                  hint="Without keyboard or mouse input. A fullscreen window or a Chrome tab playing sound never counts as idle."
+                  fallback={2}
+                  min={1}
+                  max={30}
+                  unit="min"
+                />
+                <BoolRow
+                  settingKey="store_titles"
+                  fallback
+                  label="Store window titles"
+                  hint="Titles can contain file names, chat names or email subjects. Off = only the app name (and in Chrome the site's domain) is saved."
+                />
+              </Rows>
+            </Section>
 
-      <Section title="Focus score" description="How the score is computed: see the README. Changes apply to all past sessions too (nothing is stored).">
-        <ScoreSettings />
-      </Section>
+            <Section title="Chrome extension" description="Lets the app see which site you're on. It only talks to this PC.">
+              <Rows>
+                <ExtensionSettings />
+              </Rows>
+            </Section>
+          </>
+        )}
 
-      <Section title="Days">
-        <Rows>
-          <NumberRow
-            settingKey="day_start_hour"
-            label="A day starts at"
-            hint="Sessions before this hour count for the day before (late-night studying). 4 = 04:00."
-            fallback={4}
-            min={0}
-            max={12}
-            unit="h"
-          />
-        </Rows>
-      </Section>
+        {tab === "score" && (
+          <Section title="Focus score" description="How the score is computed: see the README. Changes apply to all past sessions too (nothing is stored).">
+            <ScoreSettings />
+          </Section>
+        )}
 
-      <Section title="Data" description="Everything stays on this PC: %APPDATA%\ch.focus.app (database, plus a daily backup in backups\, last 14 days).">
-        <ExportCsv />
-      </Section>
+        {tab === "notion" && (
+          <Section
+            title="Notion"
+            description="Pick tasks from a Notion database for a session and tick them off. The only connection to the internet: it reads task titles, due dates and done state, and sets done. Tracking data never leaves this PC."
+          >
+            <Rows>
+              <NotionSettings />
+            </Rows>
+          </Section>
+        )}
 
-      <Section
-        title="Notion"
-        description="Pick tasks from a Notion database for a session and tick them off. The only connection to the internet: it reads task titles, due dates and done state, and sets done. Tracking data never leaves this PC."
-      >
-        <Rows>
-          <NotionSettings />
-        </Rows>
-      </Section>
-
-      <Section title="Chrome extension" description="Lets the app see which site you're on. It only talks to this PC.">
-        <Rows>
-          <ExtensionSettings />
-        </Rows>
-      </Section>
+        {tab === "data" && (
+          <Section title="Data" description="Everything stays on this PC: %APPDATA%\ch.focus.app (database, plus a daily backup in backups\, last 14 days).">
+            <ExportCsv />
+          </Section>
+        )}
+      </div>
     </>
   );
 }

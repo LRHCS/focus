@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { CategoryBar, Offenders, ScorePanel, scoreDetail, Timeline, TopList } from "../components/charts";
 import { Button, PageHeader, Panel, Readout, Section } from "../components/ui";
 import { addDays, bundles, dayKey, dayRange, summarize, type SessionBundle } from "../lib/aggregate";
@@ -7,7 +7,7 @@ import { formatDuration, getRange } from "../lib/session";
 import { useScoreSettings } from "../lib/settings";
 
 /** One study day (04:00 → 04:00 by default): score, timeline, where the time went. */
-export default function TodayPage({ onOpenReport }: { onOpenReport: (id: number) => void }) {
+export default function TodayPage({ onOpenReport, onStart }: { onOpenReport: (id: number) => void; onStart: () => void }) {
   const { config, dayStartHour } = useScoreSettings();
   const today = dayKey(Date.now(), dayStartHour);
   const [day, setDay] = useState(today);
@@ -40,7 +40,12 @@ export default function TodayPage({ onOpenReport }: { onOpenReport: (id: number)
         {header}
         <Panel className="px-6 py-10 text-center">
           <div className="label">No sessions</div>
-          <p className="mt-2 text-muted">Nothing studied on this day yet. Start a session and come back after.</p>
+          <p className="mt-2 text-muted">Nothing studied on this day{day === today ? " yet" : ""}.</p>
+          {day === today && (
+            <Button variant="primary" icon={Play} onClick={onStart} className="mt-5">
+              Start a session
+            </Button>
+          )}
         </Panel>
       </>
     );

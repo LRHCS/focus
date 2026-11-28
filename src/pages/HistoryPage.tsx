@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Panel, PageHeader, Readout, Section, Segmented } from "../components/ui";
+import { Play } from "lucide-react";
+import { Button, Panel, PageHeader, Readout, Section, Segmented } from "../components/ui";
 import { addDays, bundles, dailySeries, dayKey, dayRange, summarize, type DayPoint, type SessionBundle } from "../lib/aggregate";
 import { useScoreSettings } from "../lib/settings";
 import { getRange } from "../lib/session";
@@ -15,7 +16,7 @@ const RANGES = [
  * Trends over 7 / 30 days. One measure per chart (focus time, score, focus
  * blocks) — never two y-axes in one chart.
  */
-export default function HistoryPage({ onOpenReport }: { onOpenReport: (id: number) => void }) {
+export default function HistoryPage({ onOpenReport, onStart }: { onOpenReport: (id: number) => void; onStart: () => void }) {
   const { config, dayStartHour } = useScoreSettings();
   const [days, setDays] = useState<"7" | "30">("7");
   const [list, setList] = useState<SessionBundle[] | null>(null);
@@ -62,7 +63,16 @@ export default function HistoryPage({ onOpenReport }: { onOpenReport: (id: numbe
           <DayBars data={series} dataKey="focusBlocks" unit="" />
         </Section>
         <Section title={`Sessions · ${s.sessions}`}>
-          {s.sessions === 0 ? <p className="text-[13px] text-muted">No sessions in this period.</p> : <SessionList items={s.perSession} onOpen={onOpenReport} />}
+          {s.sessions === 0 ? (
+            <div className="flex items-center gap-4">
+              <p className="text-[13px] text-muted">No sessions in this period.</p>
+              <Button variant="primary" icon={Play} onClick={onStart}>
+                Start a session
+              </Button>
+            </div>
+          ) : (
+            <SessionList items={s.perSession} onOpen={onOpenReport} />
+          )}
         </Section>
       </div>
     </>

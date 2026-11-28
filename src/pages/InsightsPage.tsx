@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { InsightGrid } from "../components/InsightCard";
-import { PageHeader, Panel, Section, Segmented, Switch } from "../components/ui";
+import { Play } from "lucide-react";
+import { Button, PageHeader, Panel, Section, Segmented, Switch } from "../components/ui";
 import { addDays, bundles, dayKey, dayRange, type SessionBundle } from "../lib/aggregate";
 import { historyInsights } from "../lib/insights";
 import { sampleHistory } from "../lib/insights/sample";
@@ -16,7 +17,7 @@ const RANGES = [
 type Range = (typeof RANGES)[number]["value"];
 
 /** Patterns across sessions: when, how long and on what you study best. */
-export default function InsightsPage() {
+export default function InsightsPage({ onStart }: { onStart: () => void }) {
   const { config, dayStartHour } = useScoreSettings();
   const [range, setRange] = useState<Range>("30");
   const [sample, setSample] = useState(false);
@@ -76,6 +77,9 @@ export default function InsightsPage() {
             Insights across sessions need at least {need} sessions in this period — you have {data.sessions.length}. Per-session insights are
             already in each session report.
           </p>
+          <Button variant="primary" icon={Play} onClick={onStart} className="mt-5">
+            Start a session
+          </Button>
         </Panel>
       ) : (
         <Section title={`Insights · ${insights.length}`} description={sample ? "Sample data — your real sessions aren't shown." : undefined}>

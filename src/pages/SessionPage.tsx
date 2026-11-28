@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pause, Play, SkipForward, Square } from "lucide-react";
 import { Dial } from "../components/Dial";
-import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, TextInput } from "../components/ui";
+import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, TextInput, useConfirm } from "../components/ui";
 import { getSetting } from "../lib/settings";
 import { QueueEditor, SessionTasksPanel, TaskPicker, useNotionConfig } from "../components/Tasks";
 import type { Task } from "../lib/notion";
@@ -39,7 +39,7 @@ function StartSession() {
   // The first chosen task becomes the current one, the rest wait in the queue.
   const start = async () => {
     try {
-      await timer.start(focusMin, breakMin, label.trim() || null); // no label → named after the first task
+      await timer.start(clampMin(focusMin, 180), clampMin(breakMin, 60), label.trim() || null); // no label → named after the first task
       if (queue.length) {
         await tasks.setQueue(queue.slice(1));
         await tasks.start(queue[0]);
@@ -121,6 +121,9 @@ function StartSession() {
   );
 }
 
+/** 1..max whole minutes (an emptied field counts as 1). */
+const clampMin = (v: number, max: number) => Math.min(max, Math.max(1, Math.round(v) || 1));
+
 function MinutesInput({ value, max, onChange }: { value: number; max: number; onChange: (v: number) => void }) {
   return (
     <div className="relative">
@@ -128,8 +131,9 @@ function MinutesInput({ value, max, onChange }: { value: number; max: number; on
         type="number"
         min={1}
         max={max}
-        value={value}
+        value={value || ""}
         onChange={(e) => onChange(Number(e.target.value))}
+        onBlur={() => onChange(clampMin(value, max))}
         className="pr-12 font-mono tabular-nums"
       />
       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[12px] text-faint">min</span>
@@ -141,12 +145,39 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
   const now = useNow(250);
   const color = stateColor(state);
   const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
+  const cfg = useNotionConfig();
+  const confirm = useConfirm();
+
+  const end = async () => {
+    const ok = await confirm({
+      title: "End this session?",
+      message: "The timer stops and the report opens. An ended session can't be resumed.",
+      confirmLabel: "End session",
+      danger: false,
+    });
+    if (ok) timer.end();
+  };
+
+  // Space pauses / resumes (or starts the next focus block), unless you're typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement).closest("input, textarea, select, button, [contenteditable]");
+      if (e.key !== " " || typing || e.repeat) return;
+      e.preventDefault();
+      if (state.kind === "waiting") timer.startFocus();
+      else if (state.paused) timer.resume();
+      else timer.pause();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [state.kind, state.paused]);
 
   return (
     <>
       <PageHeader index="01" section="Session · live" title={state.task_label ?? "Untitled session"} />
 
-      <div className="grid grid-cols-[300px_1fr] items-center gap-12">
+      {/* Same layout as the start screen: clock on top, controls left, tasks right. */}
+      <div className="mx-auto flex max-w-3xl flex-col items-center gap-10">
         <Dial progress={phaseProgress(state, now)} color={color}>
           <span className="label" style={{ color }}>
             {state.paused ? "Paused" : PHASE_LABEL[state.kind]}
@@ -158,33 +189,38 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
           <span className="mt-3 font-mono text-[12px] text-muted">block {String(block).padStart(2, "0")}</span>
         </Dial>
 
-        <div className="flex max-w-sm flex-col gap-6">
-          <Panel>
-            <div className="grid grid-cols-2 divide-x divide-line">
-              <Readout label="Blocks done" value={state.focus_blocks_done} />
-              <Readout label="Rhythm" value={`${state.focus_min}/${state.break_min}`} unit="min" />
+        <div className={`grid w-full items-start gap-10 ${cfg ? "grid-cols-2" : "max-w-sm"}`}>
+          <div className="flex flex-col gap-6">
+            <Panel>
+              <div className="grid grid-cols-2 divide-x divide-line">
+                <Readout label="Blocks done" value={state.focus_blocks_done} />
+                <Readout label="Rhythm" value={`${state.focus_min}/${state.break_min}`} unit="min" />
+              </div>
+            </Panel>
+            <div className="flex flex-wrap gap-2">
+              {state.kind === "waiting" ? (
+                <Button variant="primary" size="lg" icon={Play} onClick={timer.startFocus} className="flex-1">
+                  Start focus
+                </Button>
+              ) : (
+                <Button size="lg" icon={state.paused ? Play : Pause} onClick={state.paused ? timer.resume : timer.pause} className="flex-1">
+                  {state.paused ? "Resume" : "Pause"}
+                </Button>
+              )}
+              {state.kind === "break" && (
+                <Button size="lg" icon={SkipForward} onClick={timer.startFocus}>
+                  Skip break
+                </Button>
+              )}
             </div>
-          </Panel>
-          <div className="flex flex-wrap gap-2">
-            {state.kind === "waiting" ? (
-              <Button variant="primary" size="lg" icon={Play} onClick={timer.startFocus} className="flex-1">
-                Start focus
-              </Button>
-            ) : (
-              <Button size="lg" icon={state.paused ? Play : Pause} onClick={state.paused ? timer.resume : timer.pause} className="flex-1">
-                {state.paused ? "Resume" : "Pause"}
-              </Button>
-            )}
-            {state.kind === "break" && (
-              <Button size="lg" icon={SkipForward} onClick={timer.startFocus}>
-                Skip break
-              </Button>
-            )}
+            <p className="-mt-3 flex items-center gap-2 text-[12px] text-faint">
+              <Kbd>Space</Kbd> {state.kind === "waiting" ? "starts focus" : state.paused ? "resumes" : "pauses"}
+            </p>
+            <Button variant="ghost" icon={Square} onClick={end} className="self-start">
+              End session
+            </Button>
           </div>
-          <SessionTasksPanel />
-          <Button variant="ghost" icon={Square} onClick={timer.end} className="self-start">
-            End session
-          </Button>
+          {cfg && <SessionTasksPanel />}
         </div>
       </div>
     </>

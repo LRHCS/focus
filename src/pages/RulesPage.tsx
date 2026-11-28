@@ -228,7 +228,7 @@ function RuleRow(props: {
       <td className="pr-1 text-right">
         <button
           onClick={props.onDelete}
-          className="rounded-[3px] p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+          className="rounded-[3px] p-1 text-faint opacity-0 transition-opacity hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
           aria-label={`Delete ${rule.pattern}`}
         >
           <Trash2 size={14} />

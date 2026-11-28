@@ -10,6 +10,7 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
 } from "react";
@@ -237,6 +238,65 @@ export function Segmented<T extends string>(props: { options: { value: T; label:
       })}
     </div>
   );
+}
+
+/**
+ * Underlined tab bar (ARIA tabs: ←/→ move between tabs). The page renders the
+ * panel for `value` itself.
+ */
+export function Tabs<T extends string>(props: { tabs: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const onKey = (e: ReactKeyboardEvent, i: number) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const next = props.tabs[(i + step + props.tabs.length) % props.tabs.length];
+    props.onChange(next.value);
+    document.getElementById(`tab-${next.value}`)?.focus();
+  };
+  return (
+    <div role="tablist" className="sticky top-0 z-10 -mx-1 mb-8 flex gap-1 border-b border-line bg-page/90 px-1 backdrop-blur">
+      {props.tabs.map((t, i) => {
+        const on = t.value === props.value;
+        return (
+          <button
+            key={t.value}
+            id={`tab-${t.value}`}
+            role="tab"
+            aria-selected={on}
+            tabIndex={on ? 0 : -1}
+            onClick={() => props.onChange(t.value)}
+            onKeyDown={(e) => onKey(e, i)}
+            className={`relative -mb-px h-10 px-3 text-[13.5px] transition-colors ${
+              on ? "border-b-2 border-accent text-fg" : "border-b-2 border-transparent text-muted hover:text-fg"
+            }`}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** useState that's remembered across restarts (per PC). Storage can be unavailable, so it's guarded. */
+export function useRemembered<T extends string>(key: string, fallback: T, allowed: readonly T[]): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const v = localStorage.getItem(key) as T | null;
+      return v && allowed.includes(v) ? v : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  const set = (v: T) => {
+    setValue(v);
+    try {
+      localStorage.setItem(key, v);
+    } catch {
+      /* not critical */
+    }
+  };
+  return [value, set];
 }
 
 // ---------- confirm dialog (replaces the browser's confirm()) ----------

@@ -79,12 +79,17 @@ export default function MainApp() {
     };
   }, []);
 
-  // Ctrl+B toggles the sidebar.
+  // Ctrl+B toggles the sidebar, Ctrl+1…6 open the pages.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === "b") {
+      if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+      const n = Number(e.key);
+      if (e.key.toLowerCase() === "b") {
         e.preventDefault();
         setCollapsed(!collapsed);
+      } else if (n >= 1 && n <= PAGES.length) {
+        e.preventDefault();
+        go(PAGES[n - 1].id);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -117,11 +122,11 @@ export default function MainApp() {
               ) : page === "session" ? (
                 <SessionPage state={state} />
               ) : page === "today" ? (
-                <TodayPage onOpenReport={setReportId} />
+                <TodayPage onOpenReport={setReportId} onStart={() => go("session")} />
               ) : page === "history" ? (
-                <HistoryPage onOpenReport={setReportId} />
+                <HistoryPage onOpenReport={setReportId} onStart={() => go("session")} />
               ) : page === "insights" ? (
-                <InsightsPage />
+                <InsightsPage onStart={() => go("session")} />
               ) : page === "rules" ? (
                 <RulesPage />
               ) : (
@@ -168,13 +173,14 @@ function Sidebar(props: {
 
       {!collapsed && <div className="label px-4 pb-2 pt-3 text-faint">Navigate</div>}
       <nav className={`flex flex-col gap-0.5 ${collapsed ? "items-center px-2 pt-3" : "px-2"}`}>
-        {PAGES.map(({ id, label, icon: Icon }) => {
+        {PAGES.map(({ id, label, icon: Icon }, i) => {
           const on = props.page === id;
           return (
             <button
               key={id}
               onClick={() => props.onNavigate(id)}
-              title={collapsed ? label : undefined}
+              title={`${label} (Ctrl+${i + 1})`}
+              aria-current={on ? "page" : undefined}
               className={`relative flex h-9 items-center rounded-[3px] transition-colors ${
                 collapsed ? "w-10 justify-center" : "gap-3 px-3"
               } ${on ? "bg-active text-fg" : "text-muted hover:bg-hover hover:text-fg"}`}
