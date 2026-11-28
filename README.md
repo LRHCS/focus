@@ -2,6 +2,22 @@
 
 Pomodoro study app for Windows 11 with activity tracking, soft blocking and session insights. Everything stays local. See [PLAN.md](PLAN.md).
 
+## Install
+
+1. Build the installer (once, see Development for prerequisites):
+   ```powershell
+   npm.cmd install
+   npm.cmd run tauri build
+   ```
+   The installer is `src-tauri\target\release\bundle\msi\Focus_1.0.0_x64_en-US.msi`.
+2. Double-click it. Windows SmartScreen may say "Windows protected your PC" because the installer isn't code-signed (that costs money and is pointless for a personal app): click **More info → Run anyway**.
+3. Start **Focus** from the Start menu. In **Settings → System**, turn on **Start with Windows** so it's always running (quietly in the tray) and the extension stays connected.
+4. Set up the Chrome extension (next section).
+
+Your data lives in `%APPDATA%\ch.focus.app\` (database, daily backups, extension token). Uninstalling the app keeps it; delete that folder to remove everything.
+
+**Using the app:** the tray icon (Focus dial) has **Start focus** (your default durations), **Open dashboard** and **Quit**. Closing the window only hides it. Export any day or range as CSV in **Settings → Data** (four files: sessions, phases, events, blocks; load with `pd.read_csv(..., encoding="utf-8-sig")`).
+
 ## Development
 
 Prerequisites: Node 22+, Rust (MSVC toolchain), Visual Studio Build Tools with "Desktop development with C++".

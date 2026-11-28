@@ -1,6 +1,6 @@
 [package]
 name = "focus"
-version = "0.1.0"
+version = "1.0.0"
 description = "Pomodoro study app with tracking, soft blocking and daily feedback"
 authors = []
 edition = "2024"
@@ -30,6 +30,8 @@ axum = "0.8"
 tokio = { version = "1", features = ["net", "time"] }
 getrandom = "0.3"
 tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-autostart = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

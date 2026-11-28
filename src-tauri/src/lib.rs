@@ -1,6 +1,7 @@
 mod blocker;
 mod classify;
 mod db;
+mod export;
 mod server;
 mod timer;
 mod tracker;
@@ -10,7 +11,7 @@ use rusqlite::Connection;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
@@ -413,6 +414,40 @@ fn get_timer_state(state: State<AppState>) -> Option<timer::Snapshot> {
     state.timer.lock().unwrap().snapshot(now_ms())
 }
 
+const AUTOSTART_ARG: &str = "--autostart";
+
+/// Tray → "Start focus": a session with your default durations, no task label.
+/// Runs on the async runtime because starting creates the mini window.
+fn start_from_tray(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.timer.lock().unwrap().is_running() {
+        return show_main(app);
+    }
+    let (focus_min, break_min) = {
+        let conn = state.db.lock().unwrap();
+        (setting_i64(&conn, "default_focus_min", 25), setting_i64(&conn, "default_break_min", 5))
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = start_session(app, focus_min, break_min, None).await {
+            eprintln!("tray start: {e}");
+        }
+    });
+}
+
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(to_err)
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    if enabled { launcher.enable() } else { launcher.disable() }.map_err(to_err)
+}
+
 /// JS passes camelCase keys (`focusMin`); Tauri maps them to these snake_case names.
 /// `async` because it creates a window: on Windows, creating a window from a
 /// synchronous command blocks the main thread and the new window stays blank.
@@ -639,6 +674,14 @@ fn regenerate_extension_token(state: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
+/// Write CSV files for sessions that started in [from, to) into `dir`
+/// (chosen by you in a folder dialog). Returns the written file paths.
+#[tauri::command]
+fn export_csv(state: State<AppState>, from: i64, to: i64, label: String, dir: String) -> Result<Vec<String>, String> {
+    let files = export::export(&state.db.lock().unwrap(), from, to, &label, std::path::Path::new(&dir))?;
+    Ok(files.iter().map(|p| p.display().to_string()).collect())
+}
+
 /// Sessions that started in [from, to) (Unix ms), for the dashboard.
 #[tauri::command]
 fn get_range(state: State<AppState>, from: i64, to: i64) -> Result<db::RangeData, String> {
@@ -658,6 +701,13 @@ pub fn run() {
         // no fight over the extension port).
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        // "Start with Windows". Windows starts us with --autostart, so we know to
+        // stay in the tray instead of opening the window.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![AUTOSTART_ARG]),
+        ))
         // Only remember the mini window's position; the main window opens normally.
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -708,9 +758,11 @@ pub fn run() {
             }
 
             // Tray icon: left click opens the dashboard, right click shows the menu.
+            let start = MenuItem::with_id(app, "start", "Start focus", true, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Open dashboard", true, None::<&str>)?;
+            let separator = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let menu = Menu::with_items(app, &[&start, &open, &separator, &quit])?;
             TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Focus")
@@ -718,6 +770,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main(app),
+                    "start" => start_from_tray(app),
                     "quit" => {
                         // End a running session cleanly so its time is saved.
                         let _ = end_session_now(app);
@@ -740,6 +793,13 @@ pub fn run() {
             spawn_ticker(app.handle().clone());
             spawn_tracker(app.handle().clone());
             spawn_blocker(app.handle().clone());
+
+            // Started by Windows at login: stay quietly in the tray.
+            if std::env::args().any(|a| a == AUTOSTART_ARG) {
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.hide();
+                }
+            }
             tauri::async_runtime::spawn(server::run(app.handle().clone()));
             Ok(())
         })
@@ -776,6 +836,9 @@ pub fn run() {
             get_active_block,
             resolve_block,
             get_range,
+            export_csv,
+            get_autostart,
+            set_autostart,
             get_session
         ])
         .run(tauri::generate_context!())

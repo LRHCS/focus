@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Focus companion",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "description": "Reports the active tab's site to the Focus desktop app on this PC. Talks only to 127.0.0.1.",
   "permissions": [
     "tabs",

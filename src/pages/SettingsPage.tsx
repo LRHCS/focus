@@ -1,15 +1,23 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
-import { Button, PageHeader, Section, Switch, TextInput, useConfirm } from "../components/ui";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { Copy, Download, Eye, EyeOff, RefreshCw } from "lucide-react";
+import { Button, PageHeader, Section, Segmented, Switch, TextInput, useConfirm } from "../components/ui";
+import { addDays, dayKey, dayRange } from "../lib/aggregate";
 import { DEFAULT_SCORE_CONFIG, type ScoreConfig } from "../lib/score";
-import { useSetting } from "../lib/settings";
+import { useScoreSettings, useSetting } from "../lib/settings";
 import { useNow } from "../lib/timer";
 
 export default function SettingsPage() {
   return (
     <>
       <PageHeader index="06" section="Settings" title="Tune the instrument" description="Saved instantly. Defaults are what the app ships with." />
+
+      <Section title="System">
+        <Rows>
+          <AutostartRow />
+        </Rows>
+      </Section>
 
       <Section title="Timer">
         <Rows>
@@ -56,6 +64,10 @@ export default function SettingsPage() {
             unit="h"
           />
         </Rows>
+      </Section>
+
+      <Section title="Data" description="Everything stays on this PC: %APPDATA%\ch.focus.app (database, plus a daily backup in backups\, last 14 days).">
+        <ExportCsv />
       </Section>
 
       <Section title="Chrome extension" description="Lets the app see which site you're on. It only talks to this PC.">
@@ -258,5 +270,88 @@ function ConfigNumber(props: { value: number; min: number; max: number; label: s
       />
       <span className="label mt-1 text-faint">{props.label}</span>
     </label>
+  );
+}
+
+function AutostartRow() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    invoke<boolean>("get_autostart").then(setEnabled).catch((e) => setError(String(e)));
+  }, []);
+  const toggle = async (v: boolean) => {
+    try {
+      await invoke("set_autostart", { enabled: v });
+      setEnabled(v);
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  return (
+    <Row label="Start with Windows" hint="Starts quietly in the tray when you log in, so the extension is always connected." error={error}>
+      <Switch checked={enabled ?? false} onChange={toggle} label="Start with Windows" />
+    </Row>
+  );
+}
+
+type ExportRange = "today" | "7" | "30" | "all" | "custom";
+const EXPORT_RANGES: { value: ExportRange; label: string }[] = [
+  { value: "today", label: "Today" },
+  { value: "7", label: "7 days" },
+  { value: "30", label: "30 days" },
+  { value: "all", label: "All" },
+  { value: "custom", label: "Custom" },
+];
+
+/** Pick a range, pick a folder, get four CSV files (see src-tauri/src/export.rs). */
+function ExportCsv() {
+  const { dayStartHour } = useScoreSettings();
+  const today = dayKey(Date.now(), dayStartHour);
+  const [range, setRange] = useState<ExportRange>("today");
+  const [from, setFrom] = useState(addDays(today, -6));
+  const [to, setTo] = useState(today);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Study days → [from, to) in ms, plus a file-name label.
+  const bounds = (): [number, number, string] => {
+    if (range === "all") return [0, dayRange(today, dayStartHour)[1], `all-until-${today}`];
+    if (range === "today") return [...dayRange(today, dayStartHour), today];
+    const first = range === "custom" ? from : addDays(today, -(Number(range) - 1));
+    const last = range === "custom" ? to : today;
+    return [dayRange(first, dayStartHour)[0], dayRange(last, dayStartHour)[1], `${first}_to_${last}`];
+  };
+
+  const run = async () => {
+    const dir = await openDialog({ directory: true, title: "Choose a folder for the CSV files" });
+    if (typeof dir !== "string") return; // cancelled
+    const [f, t, label] = bounds();
+    try {
+      const files = await invoke<string[]>("export_csv", { from: f, to: t, label, dir });
+      setResult({ ok: true, text: `Saved ${files.length} files: ${files.map((x) => x.split(/[\\/]/).pop()).join(", ")}` });
+    } catch (e) {
+      setResult({ ok: false, text: String(e) });
+    }
+  };
+
+  return (
+    <Rows>
+      <Row label="Export to CSV" hint="Sessions, phases, events and block attempts — four files, ready for pandas or Excel.">
+        <Button variant="primary" icon={Download} onClick={run}>
+          Export…
+        </Button>
+      </Row>
+      <div className="px-1 py-4">
+        <Segmented options={EXPORT_RANGES} value={range} onChange={setRange} />
+        {range === "custom" && (
+          <div className="mt-3 flex items-center gap-2 font-mono text-[13px]">
+            <TextInput type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="w-40" />
+            <span className="text-muted">→</span>
+            <TextInput type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} className="w-40" />
+          </div>
+        )}
+        {result && <p className={`mt-3 text-[12.5px] ${result.ok ? "text-muted" : "text-danger"}`}>{result.text}</p>}
+      </div>
+    </Rows>
   );
 }

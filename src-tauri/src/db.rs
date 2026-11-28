@@ -192,7 +192,7 @@ pub fn backup(conn: &Connection, dir: &Path, now_ms: i64, keep: usize) -> Result
 
 /// "YYYY-MM-DD" (UTC) for a Unix-ms timestamp, without a date library.
 /// Algorithm: days since 1970 → civil date (Howard Hinnant's `civil_from_days`).
-fn utc_date(ms: i64) -> String {
+pub fn utc_date(ms: i64) -> String {
     let z = ms.div_euclid(86_400_000) + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
