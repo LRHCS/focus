@@ -30,10 +30,12 @@
   --scroll: rgba(148, 163, 184, 0.16);
   --scroll-hover: rgba(148, 163, 184, 0.32);
 
-  /* categories */
-  --cat-learning: #c6f432;
-  --cat-neutral: #7c8aa0;
-  --cat-distraction: #ff6b5b;
+  /* categories — validated with the dataviz palette script (dark surface):
+     lightness band, chroma, colour-blind separation and 3:1 contrast all pass.
+     Idle is "nothing happening": a recessive grey, always labelled / hatched. */
+  --cat-learning: #7d9f16;
+  --cat-neutral: #5b8def;
+  --cat-distraction: #e8604f;
   --cat-idle: #3a4456;
   /* timer phases */
   --ph-focus: #c6f432;
@@ -64,9 +66,9 @@
     --overlay: rgba(15, 23, 42, 0.4);
     --scroll: rgba(15, 23, 42, 0.15);
     --scroll-hover: rgba(15, 23, 42, 0.3);
-    --cat-learning: #5b8c00;
-    --cat-neutral: #8190a5;
-    --cat-distraction: #e5484d;
+    --cat-learning: #5f8a00;
+    --cat-neutral: #3f6fd8;
+    --cat-distraction: #d6453a;
     --cat-idle: #c3cad4;
     --ph-focus: #5b8c00;
     --ph-break: #0891b2;
@@ -121,6 +123,11 @@ body {
   background-size: 24px 24px;
   background-position: -1px -1px;
   mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 40%, transparent 100%);
+}
+
+/* Diagonal hatching for "idle" (identity without relying on colour). */
+.hatch {
+  background-image: repeating-linear-gradient(135deg, var(--cat-idle) 0 2px, transparent 2px 5px);
 }
 
 /* Small uppercase mono label used for sections, fields and table headers. */

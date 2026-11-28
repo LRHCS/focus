@@ -300,6 +300,7 @@ pub fn set_event_end(conn: &Connection, id: i64, ended_at: i64) -> rusqlite::Res
 #[derive(Serialize)]
 pub struct EventRow {
     pub id: i64,
+    pub session_id: i64,
     pub phase_id: Option<i64>,
     pub started_at: i64,
     pub ended_at: i64,
@@ -309,24 +310,40 @@ pub struct EventRow {
     pub category: String,
 }
 
+#[cfg(test)]
 pub fn events_for_session(conn: &Connection, session_id: i64) -> rusqlite::Result<Vec<EventRow>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, phase_id, started_at, ended_at, app, title, domain, category
-         FROM events WHERE session_id = ?1 ORDER BY started_at, id",
-    )?;
-    let rows = stmt.query_map([session_id], |r| {
+    load_events(conn, &[session_id])
+}
+
+fn load_events(conn: &Connection, session_ids: &[i64]) -> rusqlite::Result<Vec<EventRow>> {
+    let sql = format!(
+        "SELECT id, session_id, phase_id, started_at, ended_at, app, title, domain, category
+         FROM events WHERE session_id IN ({}) ORDER BY started_at, id",
+        id_list(session_ids)
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
         Ok(EventRow {
             id: r.get(0)?,
-            phase_id: r.get(1)?,
-            started_at: r.get(2)?,
-            ended_at: r.get(3)?,
-            app: r.get(4)?,
-            title: r.get(5)?,
-            domain: r.get(6)?,
-            category: r.get(7)?,
+            session_id: r.get(1)?,
+            phase_id: r.get(2)?,
+            started_at: r.get(3)?,
+            ended_at: r.get(4)?,
+            app: r.get(5)?,
+            title: r.get(6)?,
+            domain: r.get(7)?,
+            category: r.get(8)?,
         })
     })?;
     rows.collect()
+}
+
+/// "1,2,3" for an SQL `IN (…)`. Only integers, so nothing can be injected.
+fn id_list(ids: &[i64]) -> String {
+    if ids.is_empty() {
+        return "NULL".into(); // `IN (NULL)` matches nothing
+    }
+    ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
 }
 
 // ---------- block events ----------
@@ -341,16 +358,30 @@ pub fn insert_block_event(conn: &Connection, p: &crate::blocker::Pending, outcom
 
 #[derive(Serialize)]
 pub struct BlockRow {
+    pub session_id: i64,
+    pub phase_id: Option<i64>,
     pub at: i64,
     pub kind: String,
     pub target: String,
     pub outcome: String,
 }
 
-fn blocks_for_session(conn: &Connection, session_id: i64) -> rusqlite::Result<Vec<BlockRow>> {
-    let mut stmt = conn.prepare("SELECT at, kind, target, outcome FROM block_events WHERE session_id = ?1 ORDER BY at")?;
-    let rows = stmt.query_map([session_id], |r| {
-        Ok(BlockRow { at: r.get(0)?, kind: r.get(1)?, target: r.get(2)?, outcome: r.get(3)? })
+fn load_blocks(conn: &Connection, session_ids: &[i64]) -> rusqlite::Result<Vec<BlockRow>> {
+    let sql = format!(
+        "SELECT session_id, phase_id, at, kind, target, outcome FROM block_events
+         WHERE session_id IN ({}) ORDER BY at",
+        id_list(session_ids)
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(BlockRow {
+            session_id: r.get(0)?,
+            phase_id: r.get(1)?,
+            at: r.get(2)?,
+            kind: r.get(3)?,
+            target: r.get(4)?,
+            outcome: r.get(5)?,
+        })
     })?;
     rows.collect()
 }
@@ -512,6 +543,7 @@ pub struct SessionRow {
 #[derive(Serialize)]
 pub struct PhaseRow {
     pub id: i64,
+    pub session_id: i64,
     pub kind: String,
     pub started_at: i64,
     pub ended_at: Option<i64>,
@@ -528,43 +560,82 @@ pub struct SessionDetail {
     pub blocks: Vec<BlockRow>,
 }
 
-/// One session with all its phases, for the Session Report. The numbers are
-/// computed in TypeScript (src/lib/session.ts).
+/// Everything about several sessions; the dashboard computes from this.
+#[derive(Serialize)]
+pub struct RangeData {
+    pub sessions: Vec<SessionRow>,
+    pub phases: Vec<PhaseRow>,
+    pub events: Vec<EventRow>,
+    pub blocks: Vec<BlockRow>,
+}
+
+fn load_sessions(conn: &Connection, where_sql: &str, params: impl rusqlite::Params) -> rusqlite::Result<Vec<SessionRow>> {
+    let sql = format!(
+        "SELECT id, started_at, ended_at, focus_min, break_min, task_label FROM study_sessions
+         WHERE {where_sql} ORDER BY started_at"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params, |r| {
+        Ok(SessionRow {
+            id: r.get(0)?,
+            started_at: r.get(1)?,
+            ended_at: r.get(2)?,
+            focus_min: r.get(3)?,
+            break_min: r.get(4)?,
+            task_label: r.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+fn load_phases(conn: &Connection, session_ids: &[i64]) -> rusqlite::Result<Vec<PhaseRow>> {
+    let sql = format!(
+        "SELECT id, session_id, kind, started_at, ended_at, paused_ms, completed, self_rating
+         FROM phases WHERE session_id IN ({}) ORDER BY started_at, id",
+        id_list(session_ids)
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(PhaseRow {
+            id: r.get(0)?,
+            session_id: r.get(1)?,
+            kind: r.get(2)?,
+            started_at: r.get(3)?,
+            ended_at: r.get(4)?,
+            paused_ms: r.get(5)?,
+            completed: r.get(6)?,
+            self_rating: r.get(7)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// One session with all its phases, events and blocks, for the Session Report.
+/// The numbers are computed in TypeScript (src/lib/score.ts, aggregate.ts).
 pub fn get_session(conn: &Connection, id: i64) -> rusqlite::Result<SessionDetail> {
-    let session = conn.query_row(
-        "SELECT id, started_at, ended_at, focus_min, break_min, task_label FROM study_sessions WHERE id = ?1",
-        [id],
-        |r| {
-            Ok(SessionRow {
-                id: r.get(0)?,
-                started_at: r.get(1)?,
-                ended_at: r.get(2)?,
-                focus_min: r.get(3)?,
-                break_min: r.get(4)?,
-                task_label: r.get(5)?,
-            })
-        },
-    )?;
-    let mut stmt = conn.prepare(
-        "SELECT id, kind, started_at, ended_at, paused_ms, completed, self_rating
-         FROM phases WHERE session_id = ?1 ORDER BY started_at, id",
-    )?;
-    let phases = stmt
-        .query_map([id], |r| {
-            Ok(PhaseRow {
-                id: r.get(0)?,
-                kind: r.get(1)?,
-                started_at: r.get(2)?,
-                ended_at: r.get(3)?,
-                paused_ms: r.get(4)?,
-                completed: r.get(5)?,
-                self_rating: r.get(6)?,
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let events = events_for_session(conn, id)?;
-    let blocks = blocks_for_session(conn, id)?;
-    Ok(SessionDetail { session, phases, events, blocks })
+    let session = load_sessions(conn, "id = ?1", [id])?
+        .into_iter()
+        .next()
+        .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+    Ok(SessionDetail {
+        session,
+        phases: load_phases(conn, &[id])?,
+        events: load_events(conn, &[id])?,
+        blocks: load_blocks(conn, &[id])?,
+    })
+}
+
+/// All finished sessions that *started* in [from, to) (Unix ms), with their
+/// phases, events and blocks. A session belongs to the day it started on.
+pub fn get_range(conn: &Connection, from: i64, to: i64) -> rusqlite::Result<RangeData> {
+    let sessions = load_sessions(conn, "started_at >= ?1 AND started_at < ?2 AND ended_at IS NOT NULL", [from, to])?;
+    let ids: Vec<i64> = sessions.iter().map(|s| s.id).collect();
+    Ok(RangeData {
+        phases: load_phases(conn, &ids)?,
+        events: load_events(conn, &ids)?,
+        blocks: load_blocks(conn, &ids)?,
+        sessions,
+    })
 }
 
 /// Current schema version (= number of migrations applied).
@@ -736,6 +807,31 @@ mod tests {
         assert_eq!(get_session(&copy, 1).unwrap().session.task_label.as_deref(), Some("backed up"));
         drop(copy);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn range_returns_finished_sessions_that_started_inside_it() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let a = insert_session(&conn, 1_000, 25, 5, Some("a")).unwrap();
+        let b = insert_session(&conn, 5_000, 25, 5, Some("b")).unwrap();
+        let _running = insert_session(&conn, 6_000, 25, 5, Some("running")).unwrap();
+        let _outside = insert_session(&conn, 9_000, 25, 5, Some("later")).unwrap();
+        end_session(&conn, a, 2_000).unwrap();
+        end_session(&conn, b, 8_000).unwrap();
+        let pa = insert_phase(&conn, a, "focus", 1_000).unwrap();
+        insert_phase(&conn, b, "focus", 5_000).unwrap();
+        insert_event(&conn, a, pa, 1_000, 2_000, &sample("Code.exe", None, "learning")).unwrap();
+
+        let r = get_range(&conn, 0, 9_000).unwrap();
+        let labels: Vec<_> = r.sessions.iter().map(|s| s.task_label.clone().unwrap()).collect();
+        assert_eq!(labels, ["a", "b"], "running session and later ones excluded");
+        assert_eq!(r.phases.len(), 2);
+        assert_eq!(r.events.len(), 1);
+        assert_eq!(r.events[0].session_id, a);
+
+        let empty = get_range(&conn, 100_000, 200_000).unwrap();
+        assert!(empty.sessions.is_empty() && empty.events.is_empty());
     }
 
     #[test]

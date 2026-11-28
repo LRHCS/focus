@@ -490,9 +490,24 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
         "default_focus_min" => int_in(1, 180),
         "default_break_min" => int_in(1, 60),
         "hotkey" => value.is_none_or(|v| v.as_str().is_some_and(|s| s.parse::<Shortcut>().is_ok())),
+        "day_start_hour" => int_in(0, 12),
+        "score_config" => value.is_none_or(valid_score_config),
         _ => return Err(format!("unknown setting: {key}")),
     };
     if valid { Ok(()) } else { Err(format!("invalid value for setting {key}")) }
+}
+
+/// The focus-score constants (src/lib/score.ts `ScoreConfig`), within sane ranges.
+fn valid_score_config(v: &serde_json::Value) -> bool {
+    let num = |v: &serde_json::Value, key: &str, lo: f64, hi: f64| v.get(key).and_then(|x| x.as_f64()).is_some_and(|x| (lo..=hi).contains(&x));
+    let Some(w) = v.get("weights") else { return false };
+    let weights_ok = ["learning", "switches", "blocks"].iter().all(|k| num(w, k, 0.0, 100.0))
+        && ["learning", "switches", "blocks"].iter().filter_map(|k| w.get(*k)?.as_f64()).sum::<f64>() > 0.0;
+    weights_ok
+        && num(v, "switchesPerHourForZero", 1.0, 600.0)
+        && num(v, "penaltyReturned", 0.0, 100.0)
+        && num(v, "penaltyOverrode", 0.0, 100.0)
+        && num(v, "debounceSec", 0.0, 60.0)
 }
 
 /// Make `hotkey` (e.g. "Ctrl+Alt+F") the one global shortcut. If Windows refuses
@@ -630,6 +645,12 @@ fn regenerate_extension_token(state: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
+/// Sessions that started in [from, to) (Unix ms), for the dashboard.
+#[tauri::command]
+fn get_range(state: State<AppState>, from: i64, to: i64) -> Result<db::RangeData, String> {
+    db::get_range(&state.db.lock().unwrap(), from, to).map_err(to_err)
+}
+
 #[tauri::command]
 fn get_session(state: State<AppState>, id: i64) -> Result<db::SessionDetail, String> {
     db::get_session(&state.db.lock().unwrap(), id).map_err(|e| e.to_string())
@@ -761,6 +782,7 @@ pub fn run() {
             list_unclassified,
             get_active_block,
             resolve_block,
+            get_range,
             get_session
         ])
         .run(tauri::generate_context!())
@@ -782,6 +804,22 @@ mod tests {
         assert!(check_setting("idle_minutes", Some(&json!(0))).is_err());
         assert!(check_setting("idle_minutes", Some(&json!(2.5))).is_err());
         assert!(check_setting("default_focus_min", Some(&json!(181))).is_err());
+    }
+
+    #[test]
+    fn score_config_is_validated() {
+        let ok = json!({ "weights": { "learning": 60, "switches": 25, "blocks": 15 },
+                         "switchesPerHourForZero": 60, "penaltyReturned": 10, "penaltyOverrode": 25, "debounceSec": 5 });
+        assert!(check_setting("score_config", Some(&ok)).is_ok());
+        let mut zero = ok.clone();
+        zero["weights"] = json!({ "learning": 0, "switches": 0, "blocks": 0 });
+        assert!(check_setting("score_config", Some(&zero)).is_err(), "weights can't all be 0");
+        let mut neg = ok.clone();
+        neg["penaltyReturned"] = json!(-5);
+        assert!(check_setting("score_config", Some(&neg)).is_err());
+        assert!(check_setting("score_config", Some(&json!("nope"))).is_err());
+        assert!(check_setting("day_start_hour", Some(&json!(4))).is_ok());
+        assert!(check_setting("day_start_hour", Some(&json!(13))).is_err());
     }
 
     #[test]

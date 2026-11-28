@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, X, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, X, type LucideIcon } from "lucide-react";
 import { ConfirmProvider, Kbd } from "./components/ui";
 import { displaySeconds, formatClock, PHASE_COLOR, PHASE_LABEL, useNow, useTimerState, type TimerState } from "./lib/timer";
 import SessionPage from "./pages/SessionPage";
 import SessionReport from "./pages/SessionReport";
 import RulesPage from "./pages/RulesPage";
+import TodayPage from "./pages/TodayPage";
+import HistoryPage from "./pages/HistoryPage";
 import SettingsPage from "./pages/SettingsPage";
 
-type Page = "session" | "rules" | "settings";
+type Page = "session" | "today" | "history" | "rules" | "settings";
 const PAGES: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "session", label: "Session", icon: Timer },
+  { id: "today", label: "Today", icon: CalendarDays },
+  { id: "history", label: "History", icon: BarChart3 },
   { id: "rules", label: "Rules", icon: ShieldCheck },
   { id: "settings", label: "Settings", icon: Settings },
 ];
@@ -91,6 +95,10 @@ export default function MainApp() {
                 <SessionReport id={reportId} onClose={() => setReportId(null)} />
               ) : page === "session" ? (
                 <SessionPage state={state} />
+              ) : page === "today" ? (
+                <TodayPage onOpenReport={setReportId} />
+              ) : page === "history" ? (
+                <HistoryPage onOpenReport={setReportId} />
               ) : page === "rules" ? (
                 <RulesPage />
               ) : (

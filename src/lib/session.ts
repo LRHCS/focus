@@ -12,6 +12,7 @@ export type SessionRow = {
 };
 export type PhaseRow = {
   id: number;
+  session_id: number;
   kind: PhaseKind;
   started_at: number;
   ended_at: number | null;
@@ -22,6 +23,7 @@ export type PhaseRow = {
 export type Category = "learning" | "neutral" | "distraction" | "idle";
 export type EventRow = {
   id: number;
+  session_id: number;
   phase_id: number | null;
   started_at: number;
   ended_at: number;
@@ -30,10 +32,21 @@ export type EventRow = {
   domain: string | null;
   category: Category;
 };
-export type BlockRow = { at: number; kind: "app" | "site"; target: string; outcome: "returned" | "overrode" };
+export type BlockRow = {
+  session_id: number;
+  phase_id: number | null;
+  at: number;
+  kind: "app" | "site";
+  target: string;
+  outcome: "returned" | "overrode";
+};
 export type SessionDetail = { session: SessionRow; phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[] };
 
 export const getSession = (id: number) => invoke<SessionDetail>("get_session", { id });
+
+/** Mirrors `db::RangeData`: finished sessions that started in [from, to). */
+export type RangeData = { sessions: SessionRow[]; phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[] };
+export const getRange = (from: number, to: number) => invoke<RangeData>("get_range", { from, to });
 
 /** Active time of a phase: wall time minus pauses. Open phases count as 0. */
 export function activeMs(p: PhaseRow): number {

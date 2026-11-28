@@ -5,6 +5,7 @@ const MIN = 60_000;
 let nextId = 1;
 const phase = (p: Partial<PhaseRow> & Pick<PhaseRow, "kind" | "started_at" | "ended_at">): PhaseRow => ({
   id: nextId++,
+  session_id: 1,
   paused_ms: 0,
   completed: true,
   self_rating: null,
@@ -63,6 +64,7 @@ describe("timeByApp", () => {
     category: EventRow["category"] = "neutral",
   ): EventRow => ({
     id: nextId++,
+    session_id: 1,
     phase_id: 1,
     started_at: start,
     ended_at: end,

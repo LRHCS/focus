@@ -2,13 +2,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { Button, PageHeader, Section, Switch, TextInput, useConfirm } from "../components/ui";
+import { DEFAULT_SCORE_CONFIG, type ScoreConfig } from "../lib/score";
 import { useSetting } from "../lib/settings";
 import { useNow } from "../lib/timer";
 
 export default function SettingsPage() {
   return (
     <>
-      <PageHeader index="03" section="Settings" title="Tune the instrument" description="Saved instantly. Defaults are what the app ships with." />
+      <PageHeader index="05" section="Settings" title="Tune the instrument" description="Saved instantly. Defaults are what the app ships with." />
 
       <Section title="Timer">
         <Rows>
@@ -36,6 +37,24 @@ export default function SettingsPage() {
           label="Store window titles"
           hint="Titles can contain file names, chat names or email subjects. Off = only the app name (and in Chrome the site's domain) is saved."
         />
+        </Rows>
+      </Section>
+
+      <Section title="Focus score" description="How the score is computed: see the README. Changes apply to all past sessions too (nothing is stored).">
+        <ScoreSettings />
+      </Section>
+
+      <Section title="Days">
+        <Rows>
+          <NumberRow
+            settingKey="day_start_hour"
+            label="A day starts at"
+            hint="Sessions before this hour count for the day before (late-night studying). 4 = 04:00."
+            fallback={4}
+            min={0}
+            max={12}
+            unit="h"
+          />
         </Rows>
       </Section>
 
@@ -181,5 +200,63 @@ function ExtensionSettings() {
         </span>
       </Row>
     </>
+  );
+}
+
+/** The score constants, stored together as one setting. */
+function ScoreSettings() {
+  const { value, save, error } = useSetting<ScoreConfig>("score_config", DEFAULT_SCORE_CONFIG);
+  const cfg = { ...DEFAULT_SCORE_CONFIG, ...value };
+  const set = (patch: Partial<ScoreConfig>) => save({ ...cfg, ...patch });
+  const setWeight = (k: keyof ScoreConfig["weights"], v: number) => set({ weights: { ...cfg.weights, [k]: v } });
+  const isDefault = JSON.stringify(cfg) === JSON.stringify(DEFAULT_SCORE_CONFIG);
+
+  return (
+    <Rows>
+      <Row label="Weights" hint="Learning share · switch rate · blocks. Only their ratio matters." error={error}>
+        <span className="inline-flex items-center gap-2">
+          {(["learning", "switches", "blocks"] as const).map((k) => (
+            <ConfigNumber key={k} value={cfg.weights[k]} min={0} max={100} onSave={(v) => setWeight(k, v)} label={k} />
+          ))}
+        </span>
+      </Row>
+      <Row label="Switches for a zero" hint="This many switches per focus hour (or more) gives the switch component 0.">
+        <ConfigNumber value={cfg.switchesPerHourForZero} min={1} max={600} onSave={(v) => set({ switchesPerHourForZero: v })} label="/h" />
+      </Row>
+      <Row label="Block penalties" hint="Points off the block component per “back to work” and per override.">
+        <span className="inline-flex items-center gap-2">
+          <ConfigNumber value={cfg.penaltyReturned} min={0} max={100} onSave={(v) => set({ penaltyReturned: v })} label="back" />
+          <ConfigNumber value={cfg.penaltyOverrode} min={0} max={100} onSave={(v) => set({ penaltyOverrode: v })} label="override" />
+        </span>
+      </Row>
+      <Row label="Ignore switches shorter than" hint="Quick Alt+Tab glances below this don't count as a switch.">
+        <ConfigNumber value={cfg.debounceSec} min={0} max={60} onSave={(v) => set({ debounceSec: v })} label="s" />
+      </Row>
+      <Row label="Defaults" hint="60 / 25 / 15 · 60 per hour · 10 / 25 · 5 s">
+        <Button variant="secondary" disabled={isDefault} onClick={() => save(DEFAULT_SCORE_CONFIG)}>
+          Reset
+        </Button>
+      </Row>
+    </Rows>
+  );
+}
+
+function ConfigNumber(props: { value: number; min: number; max: number; label: string; onSave: (v: number) => void }) {
+  const [draft, setDraft] = useState(String(props.value));
+  useEffect(() => setDraft(String(props.value)), [props.value]);
+  return (
+    <label className="inline-flex flex-col items-end">
+      <TextInput
+        type="number"
+        min={props.min}
+        max={props.max}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => Number(draft) !== props.value && props.onSave(Number(draft))}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        className="w-16 text-right font-mono tabular-nums"
+      />
+      <span className="label mt-1 text-faint">{props.label}</span>
+    </label>
   );
 }

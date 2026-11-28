@@ -21,6 +21,26 @@ If PowerShell says "running scripts is disabled", use `npm.cmd` instead of `npm`
 
 Backups: a copy of the database is written to `%APPDATA%\ch.focus.app\backups\` at every start and after every session (one file per day, last 14 days kept).
 
+## Focus score
+
+Every session gets a score from 0 to 100, computed from its **focus phases only** (breaks never count). Code: [`src/lib/score.ts`](src/lib/score.ts), tested in `score.test.ts`.
+
+| Component | Formula | Meaning |
+|---|---|---|
+| **L** Learning share | `100 · learning time / focus time` | Time on apps/sites classified as Learning. Idle time counts as *not* learning; paused time is excluded from focus time. |
+| **S** Switch rate | `100 − 100 · switches per focus hour / 60` (clamped 0–100) | A switch is a change of app/site where the new one stays **≥ 5 s**. Going idle isn't a switch, and different tabs of the same site are one place. |
+| **B** Blocks | `100 − 10 · back-to-work − 25 · overrides` (clamped 0–100) | Block attempts during focus. |
+
+```
+score = (60·L + 25·S + 15·B) / 100
+```
+
+- **Day score** = average of that day's session scores, weighted by focus time. A day runs from **04:00 to 04:00**, so late-night sessions count for the evening they started in.
+- Sessions with less than 1 minute of focus get no score.
+- All constants (weights, 60 switches/h, the 10/25 penalties, the 5 s threshold, the day start) can be changed in **Settings → Focus score**. Scores are always recomputed from the raw data, so a change also applies to past sessions.
+- Example: 50 min focus with 40 min Learning, 6 switches and one "back to work":
+  L = 80, S = 100 − 100·7.2/60 = 88, B = 90 → score = (60·80 + 25·88 + 15·90)/100 = **84**.
+
 ## Chrome extension (website tracking)
 
 The extension tells the app which site the active tab is on. It only sends the domain (e.g. `moodle-app2.let.ethz.ch`) and the tab title, never full URLs, and only to the app on this PC (`127.0.0.1:47821`).

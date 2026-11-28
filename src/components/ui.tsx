@@ -36,14 +36,15 @@ const tint = (color: string) => ({
   background: `color-mix(in srgb, ${color} 9%, transparent)`,
 });
 
-/** Small mono pill with a dot: "● LEARNING". */
+/** Small mono pill with a dot: "● LEARNING". The dot carries the colour; the
+ *  text stays in text colour (readable, and never colour-only). */
 export function Tag({ category }: { category: Category }) {
   return (
     <span
-      className="inline-flex h-5 items-center gap-1.5 rounded-sm border px-1.5 font-mono text-[10.5px] font-medium uppercase tracking-wider"
-      style={tint(categoryColor(category))}
+      className="inline-flex h-5 items-center gap-1.5 rounded-sm border px-1.5 font-mono text-[10.5px] font-medium uppercase tracking-wider text-fg"
+      style={{ ...tint(categoryColor(category)), color: undefined }}
     >
-      <span className="h-1.5 w-1.5 rounded-full" style={{ background: "currentColor" }} />
+      <span className={`h-1.5 w-1.5 rounded-full ${category === "idle" ? "hatch" : ""}`} style={{ background: category === "idle" ? undefined : categoryColor(category) }} />
       {CATEGORY_LABEL[category]}
     </span>
   );
@@ -57,7 +58,7 @@ export function TagSelect({ value, onChange }: { value: RuleCategory; onChange: 
         value={value}
         onChange={(e) => onChange(e.target.value as RuleCategory)}
         className="h-5 appearance-none rounded-sm border pl-1.5 pr-5 font-mono text-[10.5px] font-medium uppercase tracking-wider outline-none"
-        style={tint(categoryColor(value))}
+        style={{ ...tint(categoryColor(value)), color: "var(--fg)" }}
       >
         {(["learning", "neutral", "distraction"] as const).map((c) => (
           <option key={c} value={c} className="bg-panel text-fg normal-case">
@@ -65,7 +66,7 @@ export function TagSelect({ value, onChange }: { value: RuleCategory; onChange: 
           </option>
         ))}
       </select>
-      <ChevronDown size={11} className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2" style={{ color: categoryColor(value) }} />
+      <ChevronDown size={11} className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-muted" />
     </span>
   );
 }
