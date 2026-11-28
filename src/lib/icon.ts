@@ -26,18 +26,10 @@ export function inkFor(hex: string): string {
 
 const LINE = "#191919";
 
-/** Blend `hex` toward `to` by `t` (0–1). */
-function mix(hex: string, to: string, t: number): string {
-  const a = parseInt(hex.slice(1), 16);
-  const z = parseInt(to.slice(1), 16);
-  const ch = (n: number, s: number) => (n >> s) & 255;
-  return "#" + [16, 8, 0].map((s) => Math.round(ch(a, s) + (ch(z, s) - ch(a, s)) * t).toString(16).padStart(2, "0")).join("");
-}
-
 /**
- * A Notion-style line-art block: the front face (accent, or white in mono) and
- * the block's top and left sides, shaded a little darker, all drawn with a dark
- * outline, so it reads as a small 3D cube. The dial sits on the front face.
+ * A Notion-style block: the front face (accent, or white in mono) with a dark
+ * outline, and the block's top and left sides in solid black, so it reads as a
+ * small 3D cube. The dial sits on the front face.
  * Measurements are whole pixels for the exact `size`, so 16 px stays sharp.
  */
 export function iconSvg(size: number, face: string, glyph = luminance(face) > 0.15 ? LINE : "#ffffff"): string {
@@ -63,8 +55,8 @@ export function iconSvg(size: number, face: string, glyph = luminance(face) > 0.
   const cy = cx + (crown ? Math.round(side * 0.04) : 0);
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 ${n} ${n}">` +
-    `<polygon points="${top}" fill="${mix(face, LINE, 0.12)}" ${edge}/>` +
-    `<polygon points="${left}" fill="${mix(face, LINE, 0.28)}" ${edge}/>` +
+    `<polygon points="${top}" fill="${LINE}" ${edge}/>` +
+    `<polygon points="${left}" fill="${LINE}" ${edge}/>` +
     `<rect x="${lo + d}" y="${lo + d}" width="${side}" height="${side}" rx="${Math.round(b / 2)}" fill="${face}" ${edge}/>` +
     `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${glyph}" stroke-width="${w}"/>` +
     `<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - hand}" stroke="${glyph}" stroke-width="${w}" stroke-linecap="round"/>` +
