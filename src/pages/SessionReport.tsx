@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight } from "lucide-react";
 import { CategoryBar, Offenders, ScorePanel, scoreDetail, Timeline, TopList } from "../components/charts";
 import { Button, categoryColor, PageHeader, Panel, Readout, Section, UnclassifiedList } from "../components/ui";
 import { bundles, summarize as summarizeBundles, type SessionBundle } from "../lib/aggregate";
@@ -8,6 +8,7 @@ import { sessionInsights } from "../lib/insights";
 import { blockScores } from "../lib/score";
 import { getRange, getSession, summarize, type SessionDetail } from "../lib/session";
 import { useScoreSettings } from "../lib/settings";
+import { focusMsByTask } from "../lib/tasks";
 
 /** Report for one session: score, timeline, where the time went, blocks. Insights come in M8. */
 export default function SessionReport({ id, onClose }: { id: number; onClose: () => void }) {
@@ -77,6 +78,15 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
         <Section title="Focus blocks · measured score each" description="Every block scored on its own from what you actually did — no self-rating.">
           <BlockList items={blockScores(detail, config)} />
         </Section>
+
+        {detail.tasks.length > 0 && (
+          <Section
+            title={`Tasks · ${new Set(detail.tasks.filter((t) => t.completed).map((t) => t.task_id)).size} done`}
+            description="Focus time per Notion task (breaks not counted)."
+          >
+            <TaskList detail={detail} />
+          </Section>
+        )}
 
         <Section title="Timeline">
           <Timeline phases={detail.phases} events={detail.events} />
@@ -160,6 +170,30 @@ function BlockList({ items }: { items: ReturnType<typeof blockScores> }) {
           </span>
           <span className="w-10 text-right font-mono text-[14px] tabular-nums">{score.score ?? "—"}</span>
           {!phase.completed && <span className="label text-faint">cut short</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One line per task: focus minutes, ✓ if it was finished in this session. */
+function TaskList({ detail }: { detail: SessionDetail }) {
+  const ms = focusMsByTask(detail.tasks, detail.phases, detail.session.ended_at ?? Date.now());
+  const seen = new Map<number, { title: string; done: boolean }>();
+  for (const t of detail.tasks) seen.set(t.task_id, { title: t.title, done: (seen.get(t.task_id)?.done ?? false) || t.completed });
+  const max = Math.max(1, ...ms.values());
+  return (
+    <ul className="divide-y divide-line border-y border-line">
+      {[...seen].map(([id, t]) => (
+        <li key={id} className="flex h-10 items-center gap-4 px-1 text-[13px]">
+          <span className="w-4 text-accent">{t.done && <Check size={14} strokeWidth={2.5} />}</span>
+          <span className="min-w-0 flex-1 truncate">{t.title}</span>
+          <span className="w-40">
+            <span className="block h-1 rounded-full bg-line">
+              <span className="block h-full rounded-full bg-accent" style={{ width: `${((ms.get(id) ?? 0) / max) * 100}%` }} />
+            </span>
+          </span>
+          <span className="w-16 text-right font-mono tabular-nums">{Math.round((ms.get(id) ?? 0) / 60_000)} min</span>
         </li>
       ))}
     </ul>

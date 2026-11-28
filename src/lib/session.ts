@@ -39,12 +39,23 @@ export type BlockRow = {
   target: string;
   outcome: "returned" | "overrode";
 };
-export type SessionDetail = { session: SessionRow; phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[] };
+/** One stretch of a session spent on one Notion task (mirrors `db::SessionTaskRow`). */
+export type SessionTaskRow = {
+  id: number;
+  session_id: number;
+  task_id: number;
+  page_id: string;
+  title: string;
+  started_at: number;
+  ended_at: number | null;
+  completed: boolean;
+};
+export type SessionDetail = { session: SessionRow; phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[]; tasks: SessionTaskRow[] };
 
 export const getSession = (id: number) => invoke<SessionDetail>("get_session", { id });
 
 /** Mirrors `db::RangeData`: finished sessions that started in [from, to). */
-export type RangeData = { sessions: SessionRow[]; phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[] };
+export type RangeData = { sessions: SessionRow[]; phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[]; tasks: SessionTaskRow[] };
 export const getRange = (from: number, to: number) => invoke<RangeData>("get_range", { from, to });
 
 /** Active time of a phase: wall time minus pauses. Open phases count as 0. */

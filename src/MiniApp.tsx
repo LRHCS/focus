@@ -6,6 +6,7 @@ import { blockScores, type ScoreBreakdown } from "./lib/score";
 import { getSession } from "./lib/session";
 import { getSetting, useScoreSettings } from "./lib/settings";
 import { useAccent } from "./lib/theme";
+import { MiniTask } from "./components/Tasks";
 import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, useTimerState } from "./lib/timer";
 
 /** How long the measured block score stays on screen after a focus block ends. */
@@ -73,6 +74,7 @@ export default function MiniApp() {
           </span>
         )}
       </div>
+      <MiniTask />
 
       {result ? (
         <button onClick={() => setResult(null)} className="flex flex-1 items-center justify-center gap-4" title="Measured from your activity. Click to hide.">

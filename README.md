@@ -68,3 +68,14 @@ The extension tells the app which site the active tab is on. It only sends the d
 5. Optional: pin the extension (puzzle icon → pin). A grey **off** badge means it can't reach the app (app not running, or wrong token). Tracking and blocking then simply don't happen.
 
 After changing files in `extension/`, click the reload icon on the extension's card.
+
+## Notion tasks
+
+The one part of the app that uses the internet: it reads task titles, due dates and done state from one Notion database, and sets done. Tracking data never leaves the PC.
+
+1. Create an internal integration at notion.so/my-integrations and copy its secret.
+2. In Notion, open your task database → ••• → Connections → add the integration.
+3. Settings → Notion: paste the secret and click Connect. It's stored in Windows Credential Manager (entry `ch.focus.app`), not in the database.
+4. Pick the database. Title, due date and the done property (checkbox, or status/select plus the "done" option) are detected; check them, click Test, then Save.
+
+Starting a session lists open tasks due in the next 7 days (overdue included), or all open tasks. The ones you pick become a queue. While the session runs, **✓ Done** (main window or mini timer) ticks the task off in Notion and starts the next one. **Skip** moves it to the end of the queue. If Notion can't be reached, Done is saved locally and retried every minute. The report shows focus time per task.

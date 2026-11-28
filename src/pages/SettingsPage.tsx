@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, Download, Eye, EyeOff, RefreshCw } from "lucide-react";
-import { Button, PageHeader, Section, Segmented, Switch, TextInput, useConfirm } from "../components/ui";
+import { Button, PageHeader, Section, Segmented, Select, Switch, TextInput, useConfirm } from "../components/ui";
+import { detectConfig, doneOption, notion, sourceName, type DoneMapping, type NotionConfig, type PropSchema } from "../lib/notion";
 import { addDays, dayKey, dayRange } from "../lib/aggregate";
 import { DEFAULT_SCORE_CONFIG, type ScoreConfig } from "../lib/score";
 import { useScoreSettings, useSetting } from "../lib/settings";
@@ -77,6 +78,15 @@ export default function SettingsPage() {
 
       <Section title="Data" description="Everything stays on this PC: %APPDATA%\ch.focus.app (database, plus a daily backup in backups\, last 14 days).">
         <ExportCsv />
+      </Section>
+
+      <Section
+        title="Notion"
+        description="Pick tasks from a Notion database for a session and tick them off. The only connection to the internet: it reads task titles, due dates and done state, and sets done. Tracking data never leaves this PC."
+      >
+        <Rows>
+          <NotionSettings />
+        </Rows>
       </Section>
 
       <Section title="Chrome extension" description="Lets the app see which site you're on. It only talks to this PC.">
@@ -463,5 +473,195 @@ function IconStyleRow() {
         {option("mono", "Mono")}
       </span>
     </Row>
+  );
+}
+
+/**
+ * Connect Notion (secret stored in Windows Credential Manager by Rust), pick
+ * the task database, and map its properties. Saved as the "notion_config" setting.
+ */
+function NotionSettings() {
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [secret, setSecret] = useState("");
+  const [sources, setSources] = useState<{ id: string; name: string }[]>([]);
+  const [props, setProps] = useState<Record<string, PropSchema>>({});
+  const saved = useSetting<NotionConfig | null>("notion_config", null);
+  const [draft, setDraft] = useState<NotionConfig | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
+
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    notion.connected().then(setConnected);
+  }, []);
+  // Once connected: list the databases shared with the integration.
+  useEffect(() => {
+    if (connected) run(async () => setSources((await notion.sources()).map((d) => ({ id: d.id, name: sourceName(d) }))));
+  }, [connected]);
+  // Start from the saved setup and load its properties.
+  useEffect(() => {
+    if (!connected || !saved.value || draft) return;
+    setDraft(saved.value);
+    run(async () => setProps(await notion.schema(saved.value!.dataSourceId)));
+  }, [connected, saved.value]);
+
+  const connect = () =>
+    run(async () => {
+      const name = await notion.connect(secret);
+      setSecret("");
+      setConnected(true);
+      setStatus(`Connected as “${name}”.`);
+    });
+
+  const disconnect = async () => {
+    if (!(await confirm({ title: "Disconnect Notion?", message: "The secret is removed from this PC. Past sessions keep their task names.", confirmLabel: "Disconnect", danger: false }))) return;
+    await run(async () => {
+      await notion.disconnect();
+      await saved.save(null);
+      setConnected(false);
+      setDraft(null);
+      setSources([]);
+      setStatus(null);
+    });
+  };
+
+  const pickSource = (id: string) =>
+    run(async () => {
+      const schema = await notion.schema(id);
+      setProps(schema);
+      const guess = detectConfig(schema);
+      const name = sources.find((s) => s.id === id)?.name ?? "";
+      setDraft({ dataSourceId: id, dataSourceName: name, titleProp: guess.titleProp ?? "", dueProp: guess.dueProp ?? "", done: guess.done ?? { kind: "checkbox", prop: "" } });
+      setStatus(guess.done && guess.dueProp ? "Properties detected. Check them, then Save." : "Some properties couldn't be detected. Pick them below.");
+    });
+
+  const test = () =>
+    run(async () => {
+      const [due, all] = await Promise.all([notion.tasks(draft!), notion.tasks(draft!, true)]);
+      setStatus(`${due.length} open task${due.length === 1 ? "" : "s"} due in the next 7 days (${all.length} open in total).`);
+    });
+
+  const save = () =>
+    run(async () => {
+      await saved.save(draft);
+      setStatus("Saved. Tasks show up when you start a session.");
+    });
+
+  if (connected === null) return null;
+
+  if (!connected) {
+    return (
+      <Row
+        label="Connect"
+        hint="1. Create an internal integration at notion.so/my-integrations and copy its secret. 2. In Notion, open your task database → ••• → Connections → add the integration. 3. Paste the secret here. It's kept in Windows Credential Manager."
+        error={error}
+      >
+        <span className="flex gap-2">
+          <TextInput type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="ntn_…" className="w-56 font-mono" />
+          <Button variant="primary" onClick={connect} disabled={busy || secret.trim().length < 10}>
+            Connect
+          </Button>
+        </span>
+      </Row>
+    );
+  }
+
+  const byType = (...types: string[]) => Object.values(props).filter((p) => types.includes(p.type));
+  const doneProp = draft ? props[draft.done.prop] : undefined;
+  const setDone = (name: string) => {
+    const p = props[name];
+    if (!draft || !p) return;
+    const done: DoneMapping = p.type === "checkbox" ? { kind: "checkbox", prop: name } : { kind: p.type as "status" | "select", prop: name, value: doneOption(p) ?? "" };
+    setDraft({ ...draft, done });
+  };
+  const options = (doneProp?.status?.options ?? doneProp?.select?.options ?? []).map((o) => o.name);
+  const complete = draft && draft.titleProp && draft.dueProp && draft.done.prop && (draft.done.kind === "checkbox" || draft.done.value);
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved.value);
+
+  return (
+    <>
+      <Row label="Connection" hint={status ?? "Connected. Only databases you've shared with the integration are listed."} error={error}>
+        <Button variant="ghost" onClick={disconnect} disabled={busy}>
+          Disconnect
+        </Button>
+      </Row>
+      <Row label="Task database" hint={sources.length === 0 && !busy ? "None shared yet: in Notion, database → ••• → Connections → add the integration." : undefined}>
+        <Select value={draft?.dataSourceId ?? ""} onChange={(e) => pickSource(e.target.value)} className="w-64" disabled={busy}>
+          <option value="" disabled>
+            Choose…
+          </option>
+          {sources.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </Select>
+      </Row>
+      {draft && (
+        <>
+          <Row label="Title" hint="The task's name.">
+            <PropSelect value={draft.titleProp} items={byType("title")} onChange={(v) => setDraft({ ...draft, titleProp: v })} />
+          </Row>
+          <Row label="Due date" hint="Tasks due in the next 7 days (and overdue ones) are listed.">
+            <PropSelect value={draft.dueProp} items={byType("date")} onChange={(v) => setDraft({ ...draft, dueProp: v })} />
+          </Row>
+          <Row label="Done" hint="A checkbox, or a status / select plus the option that means done. ✓ Done sets it.">
+            <span className="flex gap-2">
+              <PropSelect value={draft.done.prop} items={byType("checkbox", "status", "select")} onChange={setDone} />
+              {draft.done.kind !== "checkbox" && (
+                <Select value={draft.done.value} onChange={(e) => setDraft({ ...draft, done: { ...(draft.done as Extract<DoneMapping, { value: string }>), value: e.target.value } })} className="w-36">
+                  <option value="" disabled>
+                    Option…
+                  </option>
+                  {options.map((o) => (
+                    <option key={o} value={o}>
+                      {o}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </span>
+          </Row>
+          <Row label="Check & save" hint="Test lists how many tasks would show right now.">
+            <span className="flex gap-2">
+              <Button onClick={test} disabled={busy || !complete}>
+                Test
+              </Button>
+              <Button variant="primary" onClick={save} disabled={busy || !complete || !changed}>
+                Save
+              </Button>
+            </span>
+          </Row>
+        </>
+      )}
+    </>
+  );
+}
+
+function PropSelect({ value, items, onChange }: { value: string; items: PropSchema[]; onChange: (v: string) => void }) {
+  return (
+    <Select value={value} onChange={(e) => onChange(e.target.value)} className="w-44">
+      <option value="" disabled>
+        {items.length ? "Choose…" : "None found"}
+      </option>
+      {items.map((p) => (
+        <option key={p.name} value={p.name}>
+          {p.name} · {p.type}
+        </option>
+      ))}
+    </Select>
   );
 }

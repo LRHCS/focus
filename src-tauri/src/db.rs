@@ -151,6 +151,32 @@ const MIGRATIONS: &[&str] = &[
     ('app', 'applicationframehost.exe', 'neutral', 1, 1, 0),
     ('domain', 'chrome', 'neutral', 1, 1, 0);
     "#,
+    // 3: Notion tasks (PLAN.md §9). Tasks are cached here so past reports keep
+    //    their titles. `done_pending` = marked done here, not yet saved in Notion.
+    //    A session's queue (upcoming task ids, JSON array) lives on the session.
+    r#"
+    CREATE TABLE tasks (
+        id              INTEGER PRIMARY KEY,
+        notion_page_id  TEXT NOT NULL UNIQUE,
+        title           TEXT NOT NULL,
+        due             TEXT,
+        url             TEXT,
+        done_pending    INTEGER NOT NULL DEFAULT 0,
+        last_synced_at  INTEGER NOT NULL
+    );
+
+    CREATE TABLE session_tasks (
+        id          INTEGER PRIMARY KEY,
+        session_id  INTEGER NOT NULL REFERENCES study_sessions(id),
+        task_id     INTEGER NOT NULL REFERENCES tasks(id),
+        started_at  INTEGER NOT NULL,
+        ended_at    INTEGER,
+        completed   INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX session_tasks_session ON session_tasks(session_id);
+
+    ALTER TABLE study_sessions ADD COLUMN task_queue TEXT NOT NULL DEFAULT '[]';
+    "#,
 ];
 
 /// Open (or create) the database at `path` and bring its schema up to date.
@@ -265,6 +291,9 @@ pub fn close_dangling(conn: &Connection) -> rusqlite::Result<()> {
          WHERE ended_at IS NULL;
          UPDATE study_sessions SET ended_at = COALESCE(
              (SELECT MAX(p.ended_at) FROM phases p WHERE p.session_id = study_sessions.id), started_at)
+         WHERE ended_at IS NULL;
+         UPDATE session_tasks SET ended_at = MAX(started_at,
+             (SELECT s.ended_at FROM study_sessions s WHERE s.id = session_tasks.session_id))
          WHERE ended_at IS NULL;",
     )
 }
@@ -552,6 +581,7 @@ pub struct SessionDetail {
     pub phases: Vec<PhaseRow>,
     pub events: Vec<EventRow>,
     pub blocks: Vec<BlockRow>,
+    pub tasks: Vec<SessionTaskRow>,
 }
 
 /// Everything about several sessions; the dashboard computes from this.
@@ -561,6 +591,7 @@ pub struct RangeData {
     pub phases: Vec<PhaseRow>,
     pub events: Vec<EventRow>,
     pub blocks: Vec<BlockRow>,
+    pub tasks: Vec<SessionTaskRow>,
 }
 
 fn load_sessions(conn: &Connection, where_sql: &str, params: impl rusqlite::Params) -> rusqlite::Result<Vec<SessionRow>> {
@@ -615,6 +646,7 @@ pub fn get_session(conn: &Connection, id: i64) -> rusqlite::Result<SessionDetail
         phases: load_phases(conn, &[id])?,
         events: load_events(conn, &[id])?,
         blocks: load_blocks(conn, &[id])?,
+        tasks: load_session_tasks(conn, &[id])?,
     })
 }
 
@@ -627,8 +659,142 @@ pub fn get_range(conn: &Connection, from: i64, to: i64) -> rusqlite::Result<Rang
         phases: load_phases(conn, &ids)?,
         events: load_events(conn, &ids)?,
         blocks: load_blocks(conn, &ids)?,
+        tasks: load_session_tasks(conn, &ids)?,
         sessions,
     })
+}
+
+// ---------- Notion tasks ----------
+
+/// A task as the UI sends it (read from Notion).
+#[derive(serde::Deserialize, Serialize, Clone)]
+pub struct TaskInput {
+    pub page_id: String,
+    pub title: String,
+    pub due: Option<String>,
+    pub url: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct TaskRow {
+    pub id: i64,
+    pub page_id: String,
+    pub title: String,
+    pub due: Option<String>,
+    pub url: Option<String>,
+    pub done_pending: bool,
+}
+
+/// One stretch of a session spent on one task.
+#[derive(Serialize)]
+pub struct SessionTaskRow {
+    pub id: i64,
+    pub session_id: i64,
+    pub task_id: i64,
+    pub page_id: String,
+    pub title: String,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub completed: bool,
+}
+
+/// Insert or refresh a cached task; returns its local id.
+pub fn upsert_task(conn: &Connection, t: &TaskInput, now: i64) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "INSERT INTO tasks (notion_page_id, title, due, url, last_synced_at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(notion_page_id) DO UPDATE SET title = excluded.title, due = excluded.due,
+             url = excluded.url, last_synced_at = excluded.last_synced_at
+         RETURNING id",
+        params![t.page_id, t.title, t.due, t.url, now],
+        |r| r.get(0),
+    )
+}
+
+const TASK_COLS: &str = "id, notion_page_id, title, due, url, done_pending";
+fn task_row(r: &rusqlite::Row) -> rusqlite::Result<TaskRow> {
+    Ok(TaskRow { id: r.get(0)?, page_id: r.get(1)?, title: r.get(2)?, due: r.get(3)?, url: r.get(4)?, done_pending: r.get(5)? })
+}
+
+pub fn get_task(conn: &Connection, id: i64) -> rusqlite::Result<TaskRow> {
+    conn.query_row(&format!("SELECT {TASK_COLS} FROM tasks WHERE id = ?1"), [id], task_row)
+}
+
+/// Tasks marked done here that Notion doesn't know about yet.
+pub fn pending_tasks(conn: &Connection) -> rusqlite::Result<Vec<TaskRow>> {
+    let mut stmt = conn.prepare(&format!("SELECT {TASK_COLS} FROM tasks WHERE done_pending = 1"))?;
+    let rows = stmt.query_map([], task_row)?;
+    rows.collect()
+}
+
+pub fn set_done_pending(conn: &Connection, task_id: i64, pending: bool) -> rusqlite::Result<()> {
+    conn.execute("UPDATE tasks SET done_pending = ?2 WHERE id = ?1", params![task_id, pending])?;
+    Ok(())
+}
+
+/// End the task currently being worked on in `session_id` (if any).
+/// Returns its task id.
+pub fn end_session_task(conn: &Connection, session_id: i64, now: i64, completed: bool) -> rusqlite::Result<Option<i64>> {
+    let active: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT id, task_id FROM session_tasks WHERE session_id = ?1 AND ended_at IS NULL",
+            [session_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    let Some((row, task_id)) = active else { return Ok(None) };
+    conn.execute("UPDATE session_tasks SET ended_at = ?2, completed = ?3 WHERE id = ?1", params![row, now, completed])?;
+    Ok(Some(task_id))
+}
+
+/// Switch `session_id` to `task_id` (ending the previous task, not completed).
+pub fn start_session_task(conn: &Connection, session_id: i64, task_id: i64, now: i64) -> rusqlite::Result<()> {
+    end_session_task(conn, session_id, now, false)?;
+    conn.execute(
+        "INSERT INTO session_tasks (session_id, task_id, started_at) VALUES (?1, ?2, ?3)",
+        params![session_id, task_id, now],
+    )?;
+    Ok(())
+}
+
+pub fn set_queue(conn: &Connection, session_id: i64, task_ids: &[i64]) -> rusqlite::Result<()> {
+    let json = serde_json::to_string(task_ids).expect("ids serialize");
+    conn.execute("UPDATE study_sessions SET task_queue = ?2 WHERE id = ?1", params![session_id, json])?;
+    Ok(())
+}
+
+/// The queue of upcoming tasks, in order (ids that no longer exist are skipped).
+pub fn get_queue(conn: &Connection, session_id: i64) -> rusqlite::Result<Vec<TaskRow>> {
+    let json: String = conn.query_row("SELECT task_queue FROM study_sessions WHERE id = ?1", [session_id], |r| r.get(0))?;
+    let ids: Vec<i64> = serde_json::from_str(&json).unwrap_or_default();
+    Ok(ids.into_iter().filter_map(|id| get_task(conn, id).ok()).collect())
+}
+
+fn load_session_tasks(conn: &Connection, session_ids: &[i64]) -> rusqlite::Result<Vec<SessionTaskRow>> {
+    let sql = format!(
+        "SELECT st.id, st.session_id, st.task_id, t.notion_page_id, t.title, st.started_at, st.ended_at, st.completed
+         FROM session_tasks st JOIN tasks t ON t.id = st.task_id
+         WHERE st.session_id IN ({}) ORDER BY st.started_at, st.id",
+        id_list(session_ids)
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(SessionTaskRow {
+            id: r.get(0)?,
+            session_id: r.get(1)?,
+            task_id: r.get(2)?,
+            page_id: r.get(3)?,
+            title: r.get(4)?,
+            started_at: r.get(5)?,
+            ended_at: r.get(6)?,
+            completed: r.get(7)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// The task currently being worked on in a session, if any.
+pub fn current_session_task(conn: &Connection, session_id: i64) -> rusqlite::Result<Option<SessionTaskRow>> {
+    Ok(load_session_tasks(conn, &[session_id])?.into_iter().find(|t| t.ended_at.is_none()))
 }
 
 /// Current schema version (= number of migrations applied).
@@ -661,8 +827,45 @@ mod tests {
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
         assert_eq!(
             table_names(&conn).unwrap(),
-            ["block_events", "events", "phases", "rules", "settings", "study_sessions"]
+            ["block_events", "events", "phases", "rules", "session_tasks", "settings", "study_sessions", "tasks"]
         );
+    }
+
+    fn task(page: &str, title: &str) -> TaskInput {
+        TaskInput { page_id: page.into(), title: title.into(), due: Some("2026-12-01".into()), url: None }
+    }
+
+    #[test]
+    fn tasks_switch_complete_and_queue() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let s = insert_session(&conn, 1_000, 25, 5, None).unwrap();
+        let a = upsert_task(&conn, &task("page-a", "Sheet 7"), 1_000).unwrap();
+        let b = upsert_task(&conn, &task("page-b", "Read ch. 3"), 1_000).unwrap();
+        // Same Notion page again → same row, new title.
+        assert_eq!(upsert_task(&conn, &task("page-a", "Sheet 7 (ex. 1-4)"), 1_500).unwrap(), a);
+
+        set_queue(&conn, s, &[b]).unwrap();
+        assert_eq!(get_queue(&conn, s).unwrap().iter().map(|t| t.id).collect::<Vec<_>>(), [b]);
+
+        start_session_task(&conn, s, a, 2_000).unwrap();
+        assert_eq!(current_session_task(&conn, s).unwrap().unwrap().title, "Sheet 7 (ex. 1-4)");
+        // Done: row closed as completed, task waits to be saved in Notion.
+        assert_eq!(end_session_task(&conn, s, 3_000, true).unwrap(), Some(a));
+        set_done_pending(&conn, a, true).unwrap();
+        assert_eq!(pending_tasks(&conn).unwrap().len(), 1);
+        // Switching closes the open one as not completed.
+        start_session_task(&conn, s, b, 3_000).unwrap();
+        start_session_task(&conn, s, a, 4_000).unwrap();
+
+        let rows = get_session(&conn, s).unwrap().tasks;
+        let summary: Vec<_> = rows.iter().map(|r| (r.task_id, r.ended_at, r.completed)).collect();
+        assert_eq!(summary, [(a, Some(3_000), true), (b, Some(4_000), false), (a, None, false)]);
+
+        // An app crash leaves the last one open; startup closes it with the session.
+        end_session(&conn, s, 5_000).unwrap();
+        close_dangling(&conn).unwrap();
+        assert_eq!(get_session(&conn, s).unwrap().tasks[2].ended_at, Some(5_000));
     }
 
     #[test]

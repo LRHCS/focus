@@ -52,6 +52,7 @@ describe("bundles", () => {
       phases: [...a.phases, ...b.phases],
       events: [...a.events, ...b.events],
       blocks: [...a.blocks, ...b.blocks],
+      tasks: [],
     };
     const out = bundles(range);
     expect(out.map((x) => x.events.length)).toEqual([1, 0]);

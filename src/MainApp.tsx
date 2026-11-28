@@ -5,6 +5,7 @@ import { BarChart3, CalendarDays, Lightbulb, Copy, Minus, PanelLeftClose, PanelL
 import { ConfirmProvider, Kbd } from "./components/ui";
 import { updateAppIcon } from "./lib/appIcon";
 import { useAccent, useIconStyle } from "./lib/theme";
+import { syncPending } from "./lib/tasks";
 import { styledIconSvg } from "./lib/icon";
 import { displaySeconds, formatClock, PHASE_COLOR, PHASE_LABEL, useNow, useTimerState, type TimerState } from "./lib/timer";
 import SessionPage from "./pages/SessionPage";
@@ -53,6 +54,14 @@ export default function MainApp() {
   const state = useTimerState();
   const accent = useAccent();
   const iconStyle = useIconStyle();
+
+  // Tasks ticked off while Notion was unreachable: save them once it's back.
+  useEffect(() => {
+    const sync = () => syncPending().catch(() => {});
+    sync();
+    const id = setInterval(sync, 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   // Window / taskbar / tray / pinned icon follow the icon style and accent.
   useEffect(() => {

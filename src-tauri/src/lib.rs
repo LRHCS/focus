@@ -3,6 +3,7 @@ mod classify;
 mod db;
 mod export;
 mod icon_file;
+mod notion;
 mod server;
 mod timer;
 mod tracker;
@@ -619,6 +620,9 @@ fn end_session_now(app: &AppHandle) -> Result<(), String> {
     let mut ended = None;
     with_timer(app, |t, conn, now| {
         ended = t.end(conn, now)?;
+        if let Some(id) = ended {
+            db::end_session_task(conn, id, now, false)?;
+        }
         Ok(())
     })?;
     close_mini(app);
@@ -647,6 +651,10 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
             v.as_str().is_some_and(|s| s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
         }),
         "score_config" => value.is_none_or(valid_score_config),
+        // Which Notion data source and properties hold the tasks (src/lib/notion.ts NotionConfig).
+        "notion_config" => value.is_none_or(|v| {
+            v.is_null() || (v.is_object() && v.get("dataSourceId").and_then(|x| x.as_str()).is_some_and(|s| s.len() <= 64) && v.to_string().len() <= 4_000)
+        }),
         _ => return Err(format!("unknown setting: {key}")),
     };
     if valid { Ok(()) } else { Err(format!("invalid value for setting {key}")) }
@@ -819,6 +827,128 @@ fn get_session(state: State<AppState>, id: i64) -> Result<db::SessionDetail, Str
     db::get_session(&state.db.lock().unwrap(), id).map_err(|e| e.to_string())
 }
 
+// ---------- Notion & tasks (PLAN.md §9) ----------
+
+/// Check the integration secret with Notion, then keep it in Windows Credential
+/// Manager. Returns the integration's name.
+#[tauri::command]
+async fn notion_connect(secret: String) -> Result<String, String> {
+    let secret = secret.trim().to_string();
+    let me = notion::request(&secret, "GET", "/v1/users/me", None).await?;
+    notion::save_secret(&secret)?;
+    Ok(me.get("name").and_then(|n| n.as_str()).unwrap_or("Notion").to_string())
+}
+
+/// The mini timer's "choose next task" opens the main window.
+#[tauri::command]
+fn show_main_window(app: AppHandle) {
+    show_main(&app);
+}
+
+#[tauri::command]
+fn notion_disconnect() -> Result<(), String> {
+    notion::delete_secret()
+}
+
+#[tauri::command]
+fn notion_connected() -> bool {
+    notion::secret().is_some()
+}
+
+/// One Notion API call (only the few that `notion::allowed` lists).
+#[tauri::command]
+async fn notion_request(method: String, path: String, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    let secret = notion::secret().ok_or("Notion isn't connected (Settings → Notion).")?;
+    notion::request(&secret, &method, &path, body).await
+}
+
+/// Id of the running session, or an error if there is none.
+fn current_session_id(state: &AppState) -> Result<i64, String> {
+    let snapshot = state.timer.lock().unwrap().snapshot(now_ms()); // lock released here
+    snapshot.map(|s| s.session_id).ok_or_else(|| "No session is running.".to_string())
+}
+
+fn check_task(t: &db::TaskInput) -> Result<(), String> {
+    if t.page_id.is_empty() || t.page_id.len() > 64 || t.title.len() > 2_000 {
+        return Err("invalid task".into());
+    }
+    Ok(())
+}
+
+/// The running session's current task and the queue after it.
+#[derive(serde::Serialize)]
+struct SessionTasks {
+    current: Option<db::SessionTaskRow>,
+    queue: Vec<db::TaskRow>,
+}
+
+#[tauri::command]
+fn get_session_tasks(state: State<AppState>) -> Result<Option<SessionTasks>, String> {
+    let Ok(id) = current_session_id(&state) else { return Ok(None) };
+    let conn = state.db.lock().unwrap();
+    Ok(Some(SessionTasks {
+        current: db::current_session_task(&conn, id).map_err(to_err)?,
+        queue: db::get_queue(&conn, id).map_err(to_err)?,
+    }))
+}
+
+/// Replace the queue of upcoming tasks.
+#[tauri::command]
+fn set_task_queue(app: AppHandle, tasks: Vec<db::TaskInput>) -> Result<(), String> {
+    tasks.iter().try_for_each(check_task)?;
+    let state = app.state::<AppState>();
+    let id = current_session_id(&state)?;
+    let conn = state.db.lock().unwrap();
+    let now = now_ms();
+    let ids = tasks.iter().map(|t| db::upsert_task(&conn, t, now)).collect::<rusqlite::Result<Vec<_>>>().map_err(to_err)?;
+    db::set_queue(&conn, id, &ids).map_err(to_err)?;
+    let _ = app.emit("tasks-changed", ());
+    Ok(())
+}
+
+/// Work on `task` now (it leaves the queue if it was in it).
+#[tauri::command]
+fn start_task(app: AppHandle, task: db::TaskInput) -> Result<(), String> {
+    check_task(&task)?;
+    let state = app.state::<AppState>();
+    let id = current_session_id(&state)?;
+    let conn = state.db.lock().unwrap();
+    let now = now_ms();
+    let task_id = db::upsert_task(&conn, &task, now).map_err(to_err)?;
+    db::start_session_task(&conn, id, task_id, now).map_err(to_err)?;
+    let queue: Vec<i64> = db::get_queue(&conn, id).map_err(to_err)?.iter().map(|t| t.id).filter(|t| *t != task_id).collect();
+    db::set_queue(&conn, id, &queue).map_err(to_err)?;
+    let _ = app.emit("tasks-changed", ());
+    Ok(())
+}
+
+/// Stop the current task; `completed` marks it done (saved to Notion by the UI,
+/// retried later if offline). Returns the task.
+#[tauri::command]
+fn finish_task(app: AppHandle, completed: bool) -> Result<Option<db::TaskRow>, String> {
+    let state = app.state::<AppState>();
+    let id = current_session_id(&state)?;
+    let conn = state.db.lock().unwrap();
+    let Some(task_id) = db::end_session_task(&conn, id, now_ms(), completed).map_err(to_err)? else { return Ok(None) };
+    if completed {
+        db::set_done_pending(&conn, task_id, true).map_err(to_err)?;
+    }
+    let _ = app.emit("tasks-changed", ());
+    db::get_task(&conn, task_id).map(Some).map_err(to_err)
+}
+
+/// Tasks marked done here that still need to be saved in Notion.
+#[tauri::command]
+fn pending_tasks(state: State<AppState>) -> Result<Vec<db::TaskRow>, String> {
+    db::pending_tasks(&state.db.lock().unwrap()).map_err(to_err)
+}
+
+/// Notion now has the done state of task `id`.
+#[tauri::command]
+fn task_synced(state: State<AppState>, id: i64) -> Result<(), String> {
+    db::set_done_pending(&state.db.lock().unwrap(), id, false).map_err(to_err)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before any window exists, so the taskbar shows our accent icon (see win.rs).
@@ -982,7 +1112,18 @@ pub fn run() {
             get_autostart,
             set_app_icon,
             set_autostart,
-            get_session
+            get_session,
+            notion_connect,
+            notion_disconnect,
+            notion_connected,
+            notion_request,
+            get_session_tasks,
+            set_task_queue,
+            start_task,
+            finish_task,
+            pending_tasks,
+            task_synced,
+            show_main_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

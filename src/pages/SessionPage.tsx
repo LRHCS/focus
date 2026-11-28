@@ -3,6 +3,9 @@ import { Pause, Play, SkipForward, Square } from "lucide-react";
 import { Dial } from "../components/Dial";
 import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, TextInput } from "../components/ui";
 import { getSetting } from "../lib/settings";
+import { QueueEditor, SessionTasksPanel, TaskPicker, useNotionConfig } from "../components/Tasks";
+import type { Task } from "../lib/notion";
+import { tasks } from "../lib/tasks";
 import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, type TimerState } from "../lib/timer";
 
 const PRESETS = ["25/5", "50/10", "90/15"] as const;
@@ -21,6 +24,8 @@ function StartSession() {
   const [focusMin, setFocusMin] = useState(25);
   const [breakMin, setBreakMin] = useState(5);
   const [label, setLabel] = useState("");
+  const [queue, setQueue] = useState<Task[]>([]);
+  const cfg = useNotionConfig();
   const [hotkey, setHotkey] = useState("Ctrl+Alt+F");
   const [error, setError] = useState<string | null>(null);
 
@@ -31,7 +36,18 @@ function StartSession() {
     getSetting<string>("hotkey").then((v) => v !== null && setHotkey(v));
   }, []);
 
-  const start = () => timer.start(focusMin, breakMin, label || null).catch((e) => setError(String(e)));
+  // The first chosen task becomes the current one, the rest wait in the queue.
+  const start = async () => {
+    try {
+      await timer.start(focusMin, breakMin, label.trim() || queue[0]?.title || null);
+      if (queue.length) {
+        await tasks.setQueue(queue.slice(1));
+        await tasks.start(queue[0]);
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  };
   const preset = PRESETS.find((p) => p === `${focusMin}/${breakMin}`) ?? null;
 
   return (
@@ -67,7 +83,15 @@ function StartSession() {
               <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
             </Field>
           </div>
-          <Field label="Task" hint="Optional. Shown in the timer and the report.">
+          {cfg && (
+            <Field label="Notion tasks" hint="Optional. Worked on in this order; tick each off with ✓ Done.">
+              <div className="flex flex-col gap-2">
+                <QueueEditor items={queue} onChange={setQueue} />
+                <TaskPicker cfg={cfg} exclude={queue.map((t) => t.page_id)} onPick={(t) => setQueue([...queue, t])} />
+              </div>
+            </Field>
+          )}
+          <Field label={cfg ? "Label" : "Task"} hint={cfg ? "Optional. Defaults to the first task." : "Optional. Shown in the timer and the report. Connect Notion in Settings to pick tasks."}>
             <TextInput
               value={label}
               onChange={(e) => setLabel(e.target.value)}
@@ -152,6 +176,7 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
               </Button>
             )}
           </div>
+          <SessionTasksPanel />
           <Button variant="ghost" icon={Square} onClick={timer.end} className="self-start">
             End session
           </Button>
