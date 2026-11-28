@@ -51,21 +51,37 @@ export const auth = {
   },
 };
 
-/** Current session; also finishes Google / GitHub sign-ins when the browser comes back. */
+/** Current session (undefined while loading, null when signed out). */
 export function useSession(): Session | null | undefined {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    const unlisten = listen<string>("oauth-code", (e) => {
-      supabase.auth.exchangeCodeForSession(e.payload).catch((err) => console.error("sign-in failed", err));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  return session;
+}
+
+/**
+ * Finish Google / GitHub / Notion sign-ins when the browser comes back with a
+ * code. Mounted once (SocialSync), so each code is exchanged exactly once.
+ * `onNotion` gets Notion's access token after a Notion sign-in: it can read the
+ * pages you shared on Notion's consent screen, so it can also be used for tasks.
+ */
+export function useOAuthCallback(onNotion: (token: string) => void) {
+  useEffect(() => {
+    const unlisten = listen<string>("oauth-code", async (e) => {
+      try {
+        const { session } = await run(supabase.auth.exchangeCodeForSession(e.payload));
+        if (session?.user.app_metadata.provider === "notion" && session.provider_token) onNotion(session.provider_token);
+      } catch (err) {
+        console.error("sign-in failed", err);
+      }
     });
     return () => {
-      data.subscription.unsubscribe();
       unlisten.then((f) => f());
     };
   }, []);
-  return session;
 }
 
 // ---------- profile & friends ----------

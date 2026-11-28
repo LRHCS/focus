@@ -112,7 +112,16 @@ export default function MainApp() {
     <ConfirmProvider>
       {SocialSync && (
         <Suspense fallback={null}>
-          <SocialSync />
+          <SocialSync
+            onOpenNotion={() => {
+              try {
+                localStorage.setItem("settings-tab", "notion"); // Settings opens on its Notion tab
+              } catch {
+                /* falls back to the last tab */
+              }
+              go("settings");
+            }}
+          />
         </Suspense>
       )}
       <div className="flex h-full">
