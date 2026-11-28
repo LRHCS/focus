@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppWindow, CheckSquare, Globe, Plus, Search, ShieldCheck, Tags, Trash2, Type } from "lucide-react";
+import { AppWindow, Globe, Plus, Search, Trash2 } from "lucide-react";
 import { Button, CATEGORY_LABEL, PageHeader, Section, Select, Switch, TagSelect, TextInput, UnclassifiedList, useConfirm } from "../components/ui";
 import { rules, type Rule, type RuleCategory, type RuleKind } from "../lib/rules";
 
@@ -44,67 +44,76 @@ export default function RulesPage() {
   const shown = list.filter(
     (r) => (showSystem || !r.is_system) && (kind === "all" || r.kind === kind) && r.pattern.includes(query.trim().toLowerCase()),
   );
+  const count = (c: RuleCategory) => list.filter((r) => !r.is_system && r.category === c).length;
 
   return (
     <>
       <PageHeader
-        icon={ShieldCheck}
-        title="Rules"
+        index="02"
+        section="Rules"
+        title="What counts as learning"
         description={
           <>
-            Decide what counts as Learning. <code className="rounded bg-hover px-1 text-[13px]">ethz.ch</code> also covers its
-            subdomains, <code className="rounded bg-hover px-1 text-[13px]">*</code> matches anything, the most specific rule
-            wins. Changes also update past sessions.
+            <code className="font-mono text-[13px] text-fg">ethz.ch</code> covers its subdomains,{" "}
+            <code className="font-mono text-[13px] text-fg">*</code> matches anything, the most specific rule wins. Changes update past
+            sessions too.
           </>
         }
       />
 
-      <Section title="Unclassified" description="Apps and sites you used that no rule covers yet. They count as Neutral and are blocked during focus.">
+      <div className="mb-12 flex gap-8 font-mono">
+        {(["learning", "neutral", "distraction"] as const).map((c) => (
+          <div key={c}>
+            <div className="text-[26px] font-medium leading-none tabular-nums" style={{ color: `var(--cat-${c})` }}>
+              {String(count(c)).padStart(2, "0")}
+            </div>
+            <div className="label mt-1.5">{CATEGORY_LABEL[c]}</div>
+          </div>
+        ))}
+      </div>
+
+      <Section title="Unclassified" description="Apps and sites you used that no rule covers. They count as Neutral and get blocked during focus.">
         <UnclassifiedList key={version} sessionId={null} onChange={load} />
       </Section>
 
-      <Section title="Add a rule">
+      <Section title="New rule">
         <AddRule onAdd={(r) => run(rules.save({ id: null, ...r }))} />
-        {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+        {error && <p className="mt-2 text-[13px] text-danger">{error}</p>}
       </Section>
 
-      <section className="mt-10">
-        <div className="flex items-center gap-2 border-b border-line pb-2">
-          <h2 className="mr-auto text-[15px] font-semibold">
-            All rules <span className="font-normal text-muted">{shown.length}</span>
-          </h2>
-          <div className="relative">
-            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-            <TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="w-44 pl-8" />
+      <Section
+        title={`All rules · ${shown.length}`}
+        action={
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+              <TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="h-8 w-40 pl-8 text-[13px]" />
+            </div>
+            <Select value={kind} onChange={(e) => setKind(e.target.value as RuleKind | "all")} className="w-28 [&_select]:h-8 [&_select]:text-[13px]">
+              <option value="all">All types</option>
+              <option value="app">Apps</option>
+              <option value="domain">Sites</option>
+            </Select>
+            <label className="label ml-1 flex items-center gap-2">
+              <Switch checked={showSystem} onChange={setShowSystem} label="Show system rules" />
+              System
+            </label>
           </div>
-          <Select value={kind} onChange={(e) => setKind(e.target.value as RuleKind | "all")} className="w-32">
-            <option value="all">All types</option>
-            <option value="app">Apps</option>
-            <option value="domain">Sites</option>
-          </Select>
-          <label className="ml-2 flex items-center gap-2 text-[13px] text-muted">
-            <Switch checked={showSystem} onChange={setShowSystem} label="Show system rules" />
-            System
-          </label>
-        </div>
-
-        <table className="w-full text-left">
+        }
+      >
+        <table className="w-full border-y border-line text-left">
           <thead>
-            <tr className="border-b border-line text-[13px] text-muted">
-              <Th icon={Type}>Pattern</Th>
-              <Th icon={AppWindow} className="w-24">
-                Type
-              </Th>
-              <Th icon={Tags} className="w-36">
-                Category
-              </Th>
-              <Th icon={CheckSquare} className="w-36" title="Allowed during focus; everything else gets blocked (milestone 6)">
-                Allowed in focus
-              </Th>
+            <tr className="border-b border-line">
+              <th className="label h-9 pl-1 font-medium">Pattern</th>
+              <th className="label w-24 font-medium">Type</th>
+              <th className="label w-36 font-medium">Category</th>
+              <th className="label w-32 font-medium" title="Allowed during focus; everything else gets blocked (milestone 6)">
+                In focus
+              </th>
               <th className="w-10" />
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-line">
             {shown.map((r) => (
               <RuleRow
                 key={r.id}
@@ -125,20 +134,9 @@ export default function RulesPage() {
             ))}
           </tbody>
         </table>
-        {shown.length === 0 && <p className="py-4 text-muted">No rules match.</p>}
-      </section>
+        {shown.length === 0 && <p className="py-4 text-[13px] text-muted">No rules match.</p>}
+      </Section>
     </>
-  );
-}
-
-function Th({ icon: Icon, children, className = "", title }: { icon: typeof Type; children: React.ReactNode; className?: string; title?: string }) {
-  return (
-    <th className={`h-9 font-normal ${className}`} title={title}>
-      <span className="flex items-center gap-1.5">
-        <Icon size={14} strokeWidth={1.75} />
-        {children}
-      </span>
-    </th>
   );
 }
 
@@ -164,8 +162,8 @@ function AddRule({ onAdd }: { onAdd: (r: { kind: RuleKind; pattern: string; cate
         value={pattern}
         onChange={(e) => setPattern(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && add()}
-        placeholder={kind === "domain" ? "overleaf.com or *.ethz.ch" : "zotero.exe"}
-        className="min-w-48 flex-1"
+        placeholder={kind === "domain" ? "overleaf.com  ·  *.ethz.ch" : "zotero.exe"}
+        className="min-w-48 flex-1 font-mono text-[13px]"
       />
       <Select
         value={category}
@@ -182,11 +180,11 @@ function AddRule({ onAdd }: { onAdd: (r: { kind: RuleKind; pattern: string; cate
           </option>
         ))}
       </Select>
-      <label className="flex items-center gap-2 px-1 text-[13px] text-muted">
+      <label className="label flex items-center gap-2 px-1">
         <Switch checked={allowed} onChange={setAllowed} label="Allowed in focus" />
-        Allowed in focus
+        In focus
       </label>
-      <Button variant="primary" icon={Plus} onClick={add}>
+      <Button variant="primary" icon={Plus} onClick={add} className="h-9">
         Add
       </Button>
     </div>
@@ -204,21 +202,21 @@ function RuleRow(props: {
   const KindIcon = rule.kind === "app" ? AppWindow : Globe;
 
   return (
-    <tr className="group border-b border-line hover:bg-hover">
+    <tr className="group hover:bg-hover">
       <td className="py-1 pr-2">
         <input
           value={pattern}
           onChange={(e) => setPattern(e.target.value)}
           onBlur={() => pattern !== rule.pattern && props.onSave({ pattern })}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          className="h-7 w-full rounded bg-transparent px-1.5 outline-none focus:bg-field focus:ring-1 focus:ring-[var(--field-ring)]"
+          className="h-7 w-full rounded-[3px] border border-transparent bg-transparent px-1 font-mono text-[13px] outline-none focus:border-accent focus:bg-panel-2"
         />
       </td>
       <td className="text-muted">
-        <span className="flex items-center gap-1.5 text-[13px]">
-          <KindIcon size={14} strokeWidth={1.75} />
+        <span className="flex items-center gap-1.5 text-[12.5px]">
+          <KindIcon size={13} strokeWidth={1.75} />
           {rule.kind === "app" ? "App" : "Site"}
-          {rule.is_system && <span className="text-faint">· system</span>}
+          {rule.is_system && <span className="label text-faint">sys</span>}
         </span>
       </td>
       <td>
@@ -227,13 +225,13 @@ function RuleRow(props: {
       <td>
         <Switch checked={rule.allowed_in_focus} onChange={(allowed) => props.onSave({ allowed })} label="Allowed in focus" />
       </td>
-      <td className="text-right">
+      <td className="pr-1 text-right">
         <button
           onClick={props.onDelete}
-          className="rounded p-1 text-faint opacity-0 transition-opacity hover:bg-active hover:text-danger group-hover:opacity-100"
+          className="rounded-[3px] p-1 text-faint opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
           aria-label={`Delete ${rule.pattern}`}
         >
-          <Trash2 size={15} />
+          <Trash2 size={14} />
         </button>
       </td>
     </tr>

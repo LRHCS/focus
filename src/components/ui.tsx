@@ -1,7 +1,6 @@
 /**
- * Small component kit, styled after Notion's look: no boxes, hairline
- * dividers, soft hover backgrounds, tag-coloured pills, one blue accent.
- * Colours come from the CSS variables in index.css (light + dark).
+ * Component kit for the "Night lab" look: hairline frames, mono labels,
+ * one lime accent. Colours come from the CSS variables in index.css.
  */
 import {
   createContext,
@@ -27,85 +26,127 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   idle: "Idle",
 };
 
-const TAG_VARS: Record<Category, [bg: string, fg: string, bar: string]> = {
-  learning: ["var(--tag-green-bg)", "var(--tag-green-fg)", "var(--bar-green)"],
-  neutral: ["var(--tag-gray-bg)", "var(--tag-gray-fg)", "var(--bar-gray)"],
-  distraction: ["var(--tag-red-bg)", "var(--tag-red-fg)", "var(--bar-red)"],
-  idle: ["var(--tag-default-bg)", "var(--tag-default-fg)", "var(--bar-default)"],
-};
+/** CSS colour of a category, for bars and dots. */
+export const categoryColor = (c: Category) => `var(--cat-${c})`;
 
-/** Colour for bars / dots of a category. */
-export const categoryBar = (c: Category) => TAG_VARS[c][2];
+/** Tinted outline + text in the given colour, e.g. for tags. */
+const tint = (color: string) => ({
+  color,
+  borderColor: `color-mix(in srgb, ${color} 45%, transparent)`,
+  background: `color-mix(in srgb, ${color} 9%, transparent)`,
+});
 
-/** Notion-style coloured label. */
-export function Tag({ category, children }: { category: Category; children?: ReactNode }) {
-  const [bg, fg] = TAG_VARS[category];
+/** Small mono pill with a dot: "● LEARNING". */
+export function Tag({ category }: { category: Category }) {
   return (
-    <span className="inline-flex h-5 items-center rounded px-1.5 text-[13px] leading-none" style={{ background: bg, color: fg }}>
-      {children ?? CATEGORY_LABEL[category]}
+    <span
+      className="inline-flex h-5 items-center gap-1.5 rounded-sm border px-1.5 font-mono text-[10.5px] font-medium uppercase tracking-wider"
+      style={tint(categoryColor(category))}
+    >
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: "currentColor" }} />
+      {CATEGORY_LABEL[category]}
     </span>
   );
 }
 
-/** A select that looks like a tag; the dropdown opens on click. */
+/** A select that looks like a Tag. */
 export function TagSelect({ value, onChange }: { value: RuleCategory; onChange: (c: RuleCategory) => void }) {
-  const [bg, fg] = TAG_VARS[value];
   return (
     <span className="relative inline-flex">
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as RuleCategory)}
-        className="h-5 appearance-none rounded pl-1.5 pr-5 text-[13px] leading-none outline-none"
-        style={{ background: bg, color: fg }}
+        className="h-5 appearance-none rounded-sm border pl-1.5 pr-5 font-mono text-[10.5px] font-medium uppercase tracking-wider outline-none"
+        style={tint(categoryColor(value))}
       >
         {(["learning", "neutral", "distraction"] as const).map((c) => (
-          <option key={c} value={c} className="bg-popover text-fg">
+          <option key={c} value={c} className="bg-panel text-fg normal-case">
             {CATEGORY_LABEL[c]}
           </option>
         ))}
       </select>
-      <ChevronDown size={12} className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2" style={{ color: fg }} />
+      <ChevronDown size={11} className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2" style={{ color: categoryColor(value) }} />
     </span>
   );
 }
 
 // ---------- layout ----------
 
-/** Big page title with an icon, like the top of a Notion page. */
-export function PageHeader({ icon: Icon, title, description }: { icon: LucideIcon; title: string; description?: ReactNode }) {
+/** "01 / SESSION" + title. */
+export function PageHeader(props: { index: string; section: string; title: string; description?: ReactNode; action?: ReactNode }) {
   return (
-    <header className="mb-8">
-      <Icon size={44} strokeWidth={1.5} className="mb-3 text-muted" />
-      <h1 className="text-[32px] font-bold leading-tight tracking-tight">{title}</h1>
-      {description && <p className="mt-1.5 text-muted">{description}</p>}
+    <header className="mb-10 flex items-end gap-6">
+      <div className="min-w-0 flex-1">
+        <div className="label">
+          <span className="text-accent">{props.index}</span> / {props.section}
+        </div>
+        <h1 className="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{props.title}</h1>
+        {props.description && <p className="mt-2 max-w-xl text-muted">{props.description}</p>}
+      </div>
+      {props.action}
     </header>
   );
 }
 
-/** A titled block separated by a hairline, no box. */
+/** Section with a ruled mono heading: "TITLE ───────────". */
 export function Section(props: { title: string; description?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="mt-10 first:mt-0">
-      <div className="flex items-end justify-between border-b border-line pb-1.5">
-        <h2 className="text-[15px] font-semibold">{props.title}</h2>
+    <section className="mt-12 first:mt-0">
+      <div className="flex items-center gap-3">
+        <h2 className="label shrink-0">{props.title}</h2>
+        <span className="h-px flex-1 bg-line" />
         {props.action}
       </div>
       {props.description && <p className="mt-2 text-[13px] text-muted">{props.description}</p>}
-      <div className="mt-3">{props.children}</div>
+      <div className="mt-4">{props.children}</div>
     </section>
   );
 }
 
-/** Label + value rows, like page properties in Notion. */
-export function Property({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: ReactNode }) {
+/** Framed surface with small corner ticks, like a panel on an instrument. */
+export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
+  const tick = "pointer-events-none absolute h-2 w-2 border-line-strong";
   return (
-    <div className="flex min-h-[34px] items-center">
-      <div className="flex w-48 shrink-0 items-center gap-1.5 text-muted">
-        <Icon size={15} strokeWidth={1.75} />
-        <span>{label}</span>
-      </div>
-      <div className="min-w-0 flex-1">{children}</div>
+    <div className={`relative rounded-[3px] border border-line bg-panel ${className}`}>
+      <span className={`${tick} -left-px -top-px border-l border-t`} />
+      <span className={`${tick} -right-px -top-px border-r border-t`} />
+      <span className={`${tick} -bottom-px -left-px border-b border-l`} />
+      <span className={`${tick} -bottom-px -right-px border-b border-r`} />
+      {children}
     </div>
+  );
+}
+
+/** A measured value: mono label on top, big mono number below. */
+export function Readout({ label, value, unit, sub }: { label: string; value: ReactNode; unit?: string; sub?: ReactNode }) {
+  return (
+    <div className="px-4 py-3.5">
+      <div className="label">{label}</div>
+      <div className="mt-1.5 font-mono text-[22px] font-medium leading-none tabular-nums">
+        {value}
+        {unit && <span className="ml-1 text-[13px] text-muted">{unit}</span>}
+      </div>
+      {sub && <div className="mt-1.5 text-[12px] text-muted">{sub}</div>}
+    </div>
+  );
+}
+
+/** Form field: label above the control (easier to scan than side-by-side). */
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="label">{label}</span>
+      <div className="mt-2">{children}</div>
+      {hint && <span className="mt-1.5 block text-[12px] text-faint">{hint}</span>}
+    </label>
+  );
+}
+
+export function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="inline-flex h-5 items-center rounded-sm border border-line bg-panel-2 px-1.5 font-mono text-[11px] text-muted">
+      {children}
+    </kbd>
   );
 }
 
@@ -114,19 +155,21 @@ export function Property({ icon: Icon, label, children }: { icon: LucideIcon; la
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   icon?: LucideIcon;
+  size?: "md" | "lg";
 };
 
-export function Button({ variant = "secondary", icon: Icon, className = "", children, ...rest }: ButtonProps) {
+export function Button({ variant = "secondary", icon: Icon, size = "md", className = "", children, ...rest }: ButtonProps) {
   const styles = {
-    primary: "bg-accent text-white hover:bg-accent-hover",
-    secondary: "border border-line text-fg hover:bg-hover",
+    primary: "bg-accent text-accent-ink hover:brightness-110 shadow-[0_0_24px_-6px_var(--accent-glow)]",
+    secondary: "border border-line-strong text-fg hover:bg-hover",
     ghost: "text-muted hover:bg-hover hover:text-fg",
-    danger: "bg-danger text-white hover:opacity-90",
+    danger: "bg-danger text-white hover:brightness-110",
   }[variant];
+  const sizes = size === "lg" ? "h-10 px-5 text-[14px]" : "h-8 px-3 text-[13px]";
   return (
     <button
       {...rest}
-      className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-40 ${styles} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-[3px] font-medium transition disabled:pointer-events-none disabled:opacity-35 ${sizes} ${styles} ${className}`}
     >
       {Icon && <Icon size={15} strokeWidth={2} />}
       {children}
@@ -135,7 +178,7 @@ export function Button({ variant = "secondary", icon: Icon, className = "", chil
 }
 
 const FIELD =
-  "h-8 w-full rounded-md bg-field px-2.5 text-sm text-fg outline-none ring-1 ring-line placeholder:text-faint focus:ring-2 focus:ring-[var(--field-ring)]";
+  "h-9 w-full rounded-[3px] border border-line bg-panel-2 px-3 text-[14px] text-fg outline-none transition-colors placeholder:text-faint hover:border-line-strong focus:border-accent";
 
 export function TextInput({ className = "", ...rest }: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...rest} className={`${FIELD} ${className}`} />;
@@ -144,10 +187,10 @@ export function TextInput({ className = "", ...rest }: InputHTMLAttributes<HTMLI
 export function Select({ className = "", children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <span className={`relative inline-flex ${className}`}>
-      <select {...rest} className={`${FIELD} appearance-none pr-7`}>
+      <select {...rest} className={`${FIELD} appearance-none pr-8`}>
         {children}
       </select>
-      <ChevronDown size={14} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-muted" />
+      <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
     </span>
   );
 }
@@ -159,36 +202,38 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors ${checked ? "bg-accent" : "bg-active"}`}
+      className={`relative h-[18px] w-8 shrink-0 rounded-[3px] border transition-colors ${
+        checked ? "border-fg bg-fg" : "border-line-strong bg-panel-2"
+      }`}
     >
+      {/* Neutral on purpose: lime is kept for the one thing that matters on a screen. */}
       <span
-        className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow transition-[left] ${
-          checked ? "left-[14px]" : "left-[2px]"
+        className={`absolute top-[2px] h-3 w-3 rounded-[2px] transition-[left] ${
+          checked ? "left-[16px] bg-page" : "left-[2px] bg-muted"
         }`}
       />
     </button>
   );
 }
 
-/** Segmented control (e.g. timer presets). */
-export function Segmented<T extends string | number>(props: {
-  options: { value: T; label: string }[];
-  value: T | null;
-  onChange: (v: T) => void;
-}) {
+/** Row of mono chips, one selected. */
+export function Segmented<T extends string>(props: { options: { value: T; label: string }[]; value: T | null; onChange: (v: T) => void }) {
   return (
-    <div className="inline-flex rounded-md bg-field p-0.5 ring-1 ring-line">
-      {props.options.map((o) => (
-        <button
-          key={String(o.value)}
-          onClick={() => props.onChange(o.value)}
-          className={`h-7 rounded px-3 text-sm transition-colors ${
-            props.value === o.value ? "bg-page font-medium text-fg shadow-sm" : "text-muted hover:text-fg"
-          }`}
-        >
-          {o.label}
-        </button>
-      ))}
+    <div className="inline-flex gap-1">
+      {props.options.map((o) => {
+        const on = props.value === o.value;
+        return (
+          <button
+            key={o.value}
+            onClick={() => props.onChange(o.value)}
+            className={`h-8 rounded-[3px] border px-3 font-mono text-[12.5px] tabular-nums transition-colors ${
+              on ? "border-accent bg-accent-soft text-accent" : "border-line text-muted hover:border-line-strong hover:text-fg"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -222,18 +267,21 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     <ConfirmContext.Provider value={ask}>
       {children}
       {req && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)]" onClick={() => close(false)}>
-          <div className="w-[380px] rounded-xl bg-popover p-5 shadow-2xl ring-1 ring-line" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-[15px] font-semibold">{req.title}</h3>
-            <p className="mt-1.5 text-sm text-muted">{req.message}</p>
-            <div className="mt-5 flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => close(false)}>
-                Cancel
-              </Button>
-              <Button variant={req.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus>
-                {req.confirmLabel}
-              </Button>
-            </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)] backdrop-blur-[2px]" onClick={() => close(false)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-[400px]">
+            <Panel className="p-5 shadow-2xl">
+              <div className="label">{req.danger ? "Confirm · destructive" : "Confirm"}</div>
+              <h3 className="mt-2 text-[16px] font-semibold">{req.title}</h3>
+              <p className="mt-1.5 text-[13px] text-muted">{req.message}</p>
+              <div className="mt-6 flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => close(false)}>
+                  Cancel <Kbd>Esc</Kbd>
+                </Button>
+                <Button variant={req.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus>
+                  {req.confirmLabel}
+                </Button>
+              </div>
+            </Panel>
           </div>
         </div>
       )}
@@ -261,19 +309,24 @@ export function UnclassifiedList({ sessionId, onChange }: { sessionId: number | 
   };
 
   if (!items) return null;
-  if (items.length === 0) return <p className="py-1 text-muted">Everything is classified.</p>;
+  if (items.length === 0)
+    return (
+      <p className="flex items-center gap-2 text-[13px] text-muted">
+        <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Everything is classified.
+      </p>
+    );
   return (
-    <ul>
+    <ul className="divide-y divide-line border-y border-line">
       {items.map((u) => (
-        <li key={`${u.kind}:${u.pattern}`} className="-mx-2 flex h-9 items-center gap-3 rounded-md px-2 hover:bg-hover">
-          <span className="min-w-0 flex-1 truncate" title={u.pattern}>
+        <li key={`${u.kind}:${u.pattern}`} className="flex h-10 items-center gap-3 px-1 hover:bg-hover">
+          <span className="min-w-0 flex-1 truncate font-mono text-[13px]" title={u.pattern}>
             {u.pattern}
-            <span className="ml-2 text-[13px] text-faint">{u.kind === "app" ? "App" : "Site"}</span>
           </span>
-          <span className="w-16 text-right text-[13px] text-muted">{formatDuration(u.ms)}</span>
+          <span className="label w-10 text-right">{u.kind === "app" ? "app" : "site"}</span>
+          <span className="w-16 text-right font-mono text-[12px] tabular-nums text-muted">{formatDuration(u.ms)}</span>
           <span className="flex gap-1">
             {(["learning", "neutral", "distraction"] as const).map((c) => (
-              <button key={c} onClick={() => classify(u, c)} className="rounded opacity-80 hover:opacity-100" title={`Mark as ${CATEGORY_LABEL[c]}`}>
+              <button key={c} onClick={() => classify(u, c)} className="opacity-70 transition-opacity hover:opacity-100" title={`Mark as ${CATEGORY_LABEL[c]}`}>
                 <Tag category={c} />
               </button>
             ))}

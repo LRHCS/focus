@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Minus, Settings, ShieldCheck, Square, Timer, X, type LucideIcon } from "lucide-react";
-import { ConfirmProvider } from "./components/ui";
-import { displaySeconds, formatClock, useNow, useTimerState, type TimerState } from "./lib/timer";
+import { Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, X, type LucideIcon } from "lucide-react";
+import { ConfirmProvider, Kbd } from "./components/ui";
+import { displaySeconds, formatClock, PHASE_COLOR, PHASE_LABEL, useNow, useTimerState, type TimerState } from "./lib/timer";
 import SessionPage from "./pages/SessionPage";
 import SessionReport from "./pages/SessionReport";
 import RulesPage from "./pages/RulesPage";
@@ -16,10 +16,31 @@ const PAGES: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
+/** Remembered per PC; storage can be unavailable, so every access is guarded. */
+function useCollapsed(): [boolean, (v: boolean) => void] {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("sidebar-collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const set = (v: boolean) => {
+    setCollapsed(v);
+    try {
+      localStorage.setItem("sidebar-collapsed", v ? "1" : "0");
+    } catch {
+      /* not critical */
+    }
+  };
+  return [collapsed, set];
+}
+
 /** Dashboard window: sidebar + custom title bar + the current page. */
 export default function MainApp() {
   const [page, setPage] = useState<Page>("session");
   const [reportId, setReportId] = useState<number | null>(null);
+  const [collapsed, setCollapsed] = useCollapsed();
   const state = useTimerState();
 
   // Rust emits "session-ended" with the session id when you click End.
@@ -33,6 +54,18 @@ export default function MainApp() {
     };
   }, []);
 
+  // Ctrl+B toggles the sidebar.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setCollapsed(!collapsed);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [collapsed]);
+
   const go = (p: Page) => {
     setPage(p);
     setReportId(null);
@@ -41,12 +74,19 @@ export default function MainApp() {
   return (
     <ConfirmProvider>
       <div className="flex h-full">
-        <Sidebar page={reportId === null ? page : null} onNavigate={go} timer={state} />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <Sidebar
+          page={reportId === null ? page : null}
+          onNavigate={go}
+          timer={state}
+          collapsed={collapsed}
+          onToggle={() => setCollapsed(!collapsed)}
+        />
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          <div className="lab-grid pointer-events-none absolute inset-0" />
           <TitleBar />
           {/* `key` remounts the scroll area on navigation, so every page starts at the top. */}
-          <main key={`${page}-${reportId}`} className="flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-[760px] px-12 pb-24 pt-6">
+          <main key={`${page}-${reportId}`} className="relative flex-1 overflow-y-auto">
+            <div className="rise mx-auto max-w-[820px] px-12 pb-24 pt-4">
               {reportId !== null ? (
                 <SessionReport id={reportId} onClose={() => setReportId(null)} />
               ) : page === "session" ? (
@@ -64,46 +104,106 @@ export default function MainApp() {
   );
 }
 
-function Sidebar({ page, onNavigate, timer }: { page: Page | null; onNavigate: (p: Page) => void; timer: TimerState }) {
+/** The app's mark: a dial with one lit tick. */
+function Logo() {
   return (
-    <aside className="flex w-60 shrink-0 flex-col bg-sidebar">
-      {/* Top strip is a drag handle for the window, like the title bar. */}
-      <div data-tauri-drag-region className="h-11" />
-      <div data-tauri-drag-region className="flex items-center gap-2 px-4 pb-4">
-        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent text-[13px] font-bold text-white">F</span>
-        <span data-tauri-drag-region className="font-semibold">
-          Focus
-        </span>
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden>
+      <rect x="0.5" y="0.5" width="21" height="21" rx="3" fill="var(--accent)" />
+      <circle cx="11" cy="11" r="6" fill="none" stroke="var(--accent-ink)" strokeWidth="1.6" />
+      <line x1="11" y1="11" x2="11" y2="6.5" stroke="var(--accent-ink)" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="11" cy="11" r="1.3" fill="var(--accent-ink)" />
+    </svg>
+  );
+}
+
+function Sidebar(props: {
+  page: Page | null;
+  onNavigate: (p: Page) => void;
+  timer: TimerState;
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
+  const { collapsed } = props;
+  return (
+    <aside
+      className={`relative z-10 flex shrink-0 flex-col border-r border-line bg-rail transition-[width] duration-200 ease-out ${
+        collapsed ? "w-[60px]" : "w-[216px]"
+      }`}
+    >
+      {/* The top strip doubles as a window drag handle. */}
+      <div data-tauri-drag-region className={`flex h-14 items-center gap-2.5 ${collapsed ? "justify-center" : "px-4"}`}>
+        <Logo />
+        {!collapsed && (
+          <span data-tauri-drag-region className="font-mono text-[13px] font-semibold tracking-[0.2em]">
+            FOCUS
+          </span>
+        )}
       </div>
-      <nav className="flex flex-col gap-px px-2">
-        {PAGES.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => onNavigate(id)}
-            className={`flex h-[30px] items-center gap-2.5 rounded-md px-2.5 text-left transition-colors ${
-              page === id ? "bg-active font-medium text-fg" : "text-muted hover:bg-hover hover:text-fg"
-            }`}
-          >
-            <Icon size={17} strokeWidth={1.75} />
-            {label}
-          </button>
-        ))}
+
+      {!collapsed && <div className="label px-4 pb-2 pt-3 text-faint">Navigate</div>}
+      <nav className={`flex flex-col gap-0.5 ${collapsed ? "items-center px-2 pt-3" : "px-2"}`}>
+        {PAGES.map(({ id, label, icon: Icon }) => {
+          const on = props.page === id;
+          return (
+            <button
+              key={id}
+              onClick={() => props.onNavigate(id)}
+              title={collapsed ? label : undefined}
+              className={`relative flex h-9 items-center rounded-[3px] transition-colors ${
+                collapsed ? "w-10 justify-center" : "gap-3 px-3"
+              } ${on ? "bg-active text-fg" : "text-muted hover:bg-hover hover:text-fg"}`}
+            >
+              {on && <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-accent" />}
+              <Icon size={17} strokeWidth={1.75} className={on ? "text-accent" : ""} />
+              {!collapsed && <span className="text-[13.5px]">{label}</span>}
+            </button>
+          );
+        })}
       </nav>
-      <div className="mt-auto p-2">{timer && <RunningBadge state={timer} onClick={() => onNavigate("session")} />}</div>
+
+      <div className={`mt-auto flex flex-col gap-1 pb-3 ${collapsed ? "items-center px-2" : "px-2"}`}>
+        {props.timer && <RunningBadge state={props.timer} collapsed={collapsed} onClick={() => props.onNavigate("session")} />}
+        <button
+          onClick={props.onToggle}
+          title={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}
+          className={`flex h-9 items-center rounded-[3px] text-faint transition-colors hover:bg-hover hover:text-fg ${
+            collapsed ? "w-10 justify-center" : "gap-3 px-3"
+          }`}
+        >
+          {collapsed ? <PanelLeftOpen size={17} strokeWidth={1.75} /> : <PanelLeftClose size={17} strokeWidth={1.75} />}
+          {!collapsed && (
+            <>
+              <span className="flex-1 text-left text-[13px]">Collapse</span>
+              <Kbd>Ctrl B</Kbd>
+            </>
+          )}
+        </button>
+      </div>
     </aside>
   );
 }
 
-/** Small live status in the sidebar while a session runs. */
-function RunningBadge({ state, onClick }: { state: NonNullable<TimerState>; onClick: () => void }) {
+/** Live timer in the sidebar while a session runs. */
+function RunningBadge({ state, collapsed, onClick }: { state: NonNullable<TimerState>; collapsed: boolean; onClick: () => void }) {
   const now = useNow(1000);
-  const color = state.paused ? "var(--bar-gray)" : { focus: "var(--bar-red)", break: "var(--bar-green)", waiting: "#d9a03f" }[state.kind];
-  const label = state.paused ? "Paused" : { focus: "Focus", break: "Break", waiting: "Break over" }[state.kind];
+  const color = state.paused ? "var(--ph-paused)" : PHASE_COLOR[state.kind];
+  const clock = formatClock(displaySeconds(state, now));
+  if (collapsed)
+    return (
+      <button onClick={onClick} title={`${PHASE_LABEL[state.kind]} · ${clock}`} className="flex h-10 w-10 flex-col items-center justify-center rounded-[3px] hover:bg-hover">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: color }} />
+        <span className="mt-1 font-mono text-[9.5px] tabular-nums text-muted">{clock}</span>
+      </button>
+    );
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-hover">
-      <span className="h-2 w-2 rounded-full" style={{ background: color }} />
-      <span className="flex-1 text-muted">{label}</span>
-      <span className="font-mono text-[13px] tabular-nums">{formatClock(displaySeconds(state, now))}</span>
+    <button onClick={onClick} className="mb-1 rounded-[3px] border border-line bg-panel px-3 py-2.5 text-left hover:border-line-strong">
+      <div className="flex items-center gap-2">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ background: color }} />
+        <span className="label" style={{ color }}>
+          {state.paused ? "Paused" : PHASE_LABEL[state.kind]}
+        </span>
+      </div>
+      <div className="mt-1 font-mono text-[20px] font-medium tabular-nums">{clock}</div>
     </button>
   );
 }
@@ -121,22 +221,22 @@ function TitleBar() {
     };
   }, []);
 
-  const btn = "flex h-11 w-12 items-center justify-center text-muted transition-colors hover:bg-hover hover:text-fg";
+  const btn = "flex h-10 w-11 items-center justify-center text-faint transition-colors hover:bg-hover hover:text-fg";
   return (
-    <div data-tauri-drag-region className="flex h-11 shrink-0 justify-end">
+    <div data-tauri-drag-region className="relative z-10 flex h-10 shrink-0 justify-end">
       <button className={btn} onClick={() => win.minimize()} aria-label="Minimise">
-        <Minus size={16} strokeWidth={1.5} />
+        <Minus size={15} strokeWidth={1.5} />
       </button>
       <button className={btn} onClick={() => win.toggleMaximize()} aria-label={maximized ? "Restore" : "Maximise"}>
-        {maximized ? <Copy size={13} strokeWidth={1.5} className="-scale-x-100" /> : <Square size={12} strokeWidth={1.5} />}
+        {maximized ? <Copy size={12} strokeWidth={1.5} className="-scale-x-100" /> : <Square size={11} strokeWidth={1.5} />}
       </button>
       {/* Close only hides the window; the app keeps running in the tray. */}
       <button
-        className="flex h-11 w-12 items-center justify-center text-muted transition-colors hover:bg-[#e81123] hover:text-white"
+        className="flex h-10 w-11 items-center justify-center text-faint transition-colors hover:bg-[#e81123] hover:text-white"
         onClick={() => win.close()}
         aria-label="Close to tray"
       >
-        <X size={17} strokeWidth={1.5} />
+        <X size={16} strokeWidth={1.5} />
       </button>
     </div>
   );

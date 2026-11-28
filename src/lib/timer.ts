@@ -20,6 +20,23 @@ export type TimerState = {
   pending_rating: number | null;
 } | null;
 
+export const PHASE_COLOR: Record<PhaseKind, string> = {
+  focus: "var(--ph-focus)",
+  break: "var(--ph-break)",
+  waiting: "var(--ph-waiting)",
+};
+export const PHASE_LABEL: Record<PhaseKind, string> = { focus: "Focus", break: "Break", waiting: "Break over" };
+
+/** Colour of the current state (paused overrides the phase). */
+export const stateColor = (s: NonNullable<TimerState>) => (s.paused ? "var(--ph-paused)" : PHASE_COLOR[s.kind]);
+
+/** 0 → 1 through the current focus/break; waiting counts as full. */
+export function phaseProgress(s: NonNullable<TimerState>, now: number): number {
+  if (s.kind === "waiting") return 1;
+  const total = (s.kind === "focus" ? s.focus_min : s.break_min) * 60;
+  return 1 - displaySeconds(s, now) / total;
+}
+
 /**
  * Seconds to show on the clock: a countdown for focus/break,
  * and how long you've been waiting since the break ended.

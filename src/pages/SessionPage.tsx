@@ -1,14 +1,20 @@
 import { useEffect, useState } from "react";
-import { Coffee, Pause, Play, Square, Tag as TagIcon, Target, Timer } from "lucide-react";
-import { Button, PageHeader, Property, Segmented, TextInput } from "../components/ui";
+import { Pause, Play, SkipForward, Square } from "lucide-react";
+import { Dial } from "../components/Dial";
+import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, TextInput } from "../components/ui";
 import { getSetting } from "../lib/settings";
-import { displaySeconds, formatClock, timer, useNow, type TimerState } from "../lib/timer";
+import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, type TimerState } from "../lib/timer";
 
 const PRESETS = ["25/5", "50/10", "90/15"] as const;
 
 /** Start screen, or the running session if there is one. */
 export default function SessionPage({ state }: { state: TimerState }) {
   return state ? <Running state={state} /> : <StartSession />;
+}
+
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 5 ? "Late night session?" : h < 12 ? "Good morning." : h < 18 ? "Good afternoon." : "Good evening.";
 }
 
 function StartSession() {
@@ -30,50 +36,57 @@ function StartSession() {
 
   return (
     <>
-      <PageHeader
-        icon={Timer}
-        title="Study session"
-        description="Focus and break alternate until you end the session. Afterwards you get a report."
-      />
+      <PageHeader index="01" section="Session" title={greeting()} description="Set the clock, name what you're working on, and go." />
 
-      <div className="flex flex-col">
-        <Property icon={Target} label="Preset">
-          <Segmented
-            options={PRESETS.map((p) => ({ value: p, label: p.replace("/", " / ") }))}
-            value={preset}
-            onChange={(p) => {
-              const [f, b] = p.split("/").map(Number);
-              setFocusMin(f);
-              setBreakMin(b);
-            }}
-          />
-        </Property>
-        <Property icon={Timer} label="Focus">
-          <MinutesInput value={focusMin} max={180} onChange={setFocusMin} />
-        </Property>
-        <Property icon={Coffee} label="Break">
-          <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
-        </Property>
-        <Property icon={TagIcon} label="Task">
-          <TextInput
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && start()}
-            placeholder="Optional, e.g. Analysis II – exercise sheet 7"
-            className="max-w-md"
-          />
-        </Property>
-      </div>
+      <div className="grid grid-cols-[300px_1fr] items-center gap-12">
+        <Dial progress={0} color="var(--ph-focus)">
+          <span className="label">Ready</span>
+          <span className="mt-2 font-mono text-[56px] font-medium leading-none tabular-nums tracking-tight">
+            {String(focusMin).padStart(2, "0")}:00
+          </span>
+          <span className="mt-3 font-mono text-[12px] text-muted">+ {breakMin} min break</span>
+        </Dial>
 
-      {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+        <div className="flex max-w-sm flex-col gap-6">
+          <Field label="Preset">
+            <Segmented
+              options={PRESETS.map((p) => ({ value: p, label: p.replace("/", " / ") }))}
+              value={preset}
+              onChange={(p) => {
+                const [f, b] = p.split("/").map(Number);
+                setFocusMin(f);
+                setBreakMin(b);
+              }}
+            />
+          </Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Focus">
+              <MinutesInput value={focusMin} max={180} onChange={setFocusMin} />
+            </Field>
+            <Field label="Break">
+              <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
+            </Field>
+          </div>
+          <Field label="Task" hint="Optional. Shown in the timer and the report.">
+            <TextInput
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && start()}
+              placeholder="Analysis II – sheet 7"
+            />
+          </Field>
 
-      <div className="mt-8 flex items-center gap-4">
-        <Button variant="primary" icon={Play} onClick={start} className="h-9 px-5">
-          Start focus
-        </Button>
-        <span className="text-[13px] text-faint">
-          <kbd className="rounded bg-hover px-1.5 py-0.5 font-sans">{hotkey}</kbd> shows / hides the timer
-        </span>
+          {error && <p className="text-[13px] text-danger">{error}</p>}
+
+          <div>
+            <Button variant="primary" size="lg" icon={Play} onClick={start} className="w-full">
+              Start focus
+            </Button>
+            <p className="mt-3 flex items-center justify-center gap-2 text-[12px] text-faint">
+              <Kbd>{hotkey}</Kbd> shows / hides the timer
+            </p>
+          </div>
+        </div>
       </div>
     </>
   );
@@ -81,43 +94,68 @@ function StartSession() {
 
 function MinutesInput({ value, max, onChange }: { value: number; max: number; onChange: (v: number) => void }) {
   return (
-    <span className="inline-flex items-center gap-2">
-      <TextInput type="number" min={1} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-20 text-right" />
-      <span className="text-muted">min</span>
-    </span>
+    <div className="relative">
+      <TextInput
+        type="number"
+        min={1}
+        max={max}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="pr-12 font-mono tabular-nums"
+      />
+      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[12px] text-faint">min</span>
+    </div>
   );
 }
 
 function Running({ state }: { state: NonNullable<TimerState> }) {
   const now = useNow(250);
-  const label = state.paused ? "Paused" : { focus: "Focus", break: "Break", waiting: "Break over" }[state.kind];
-  const color = state.paused ? "var(--bar-gray)" : { focus: "var(--bar-red)", break: "var(--bar-green)", waiting: "#d9a03f" }[state.kind];
+  const color = stateColor(state);
+  const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
 
   return (
     <>
-      <PageHeader icon={Timer} title="Study session" description={state.task_label ?? "No task label"} />
-      <div className="flex items-center gap-2 text-muted">
-        <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
-        {label} · block {state.focus_blocks_done + (state.kind === "focus" ? 1 : 0)}
-      </div>
-      <div className="mt-2 font-mono text-[88px] font-semibold leading-none tracking-tight tabular-nums">
-        {state.kind === "waiting" && <span className="text-[48px] text-muted">+</span>}
-        {formatClock(displaySeconds(state, now))}
-      </div>
-      <div className="mt-8 flex gap-2">
-        {state.kind === "waiting" ? (
-          <Button variant="primary" icon={Play} onClick={timer.startFocus}>
-            Start focus
+      <PageHeader index="01" section="Session · live" title={state.task_label ?? "Untitled session"} />
+
+      <div className="grid grid-cols-[300px_1fr] items-center gap-12">
+        <Dial progress={phaseProgress(state, now)} color={color}>
+          <span className="label" style={{ color }}>
+            {state.paused ? "Paused" : PHASE_LABEL[state.kind]}
+          </span>
+          <span className="mt-2 font-mono text-[56px] font-medium leading-none tabular-nums tracking-tight">
+            {state.kind === "waiting" && <span className="text-[30px] text-muted">+</span>}
+            {formatClock(displaySeconds(state, now))}
+          </span>
+          <span className="mt-3 font-mono text-[12px] text-muted">block {String(block).padStart(2, "0")}</span>
+        </Dial>
+
+        <div className="flex max-w-sm flex-col gap-6">
+          <Panel>
+            <div className="grid grid-cols-2 divide-x divide-line">
+              <Readout label="Blocks done" value={state.focus_blocks_done} />
+              <Readout label="Rhythm" value={`${state.focus_min}/${state.break_min}`} unit="min" />
+            </div>
+          </Panel>
+          <div className="flex flex-wrap gap-2">
+            {state.kind === "waiting" ? (
+              <Button variant="primary" size="lg" icon={Play} onClick={timer.startFocus} className="flex-1">
+                Start focus
+              </Button>
+            ) : (
+              <Button size="lg" icon={state.paused ? Play : Pause} onClick={state.paused ? timer.resume : timer.pause} className="flex-1">
+                {state.paused ? "Resume" : "Pause"}
+              </Button>
+            )}
+            {state.kind === "break" && (
+              <Button size="lg" icon={SkipForward} onClick={timer.startFocus}>
+                Skip break
+              </Button>
+            )}
+          </div>
+          <Button variant="ghost" icon={Square} onClick={timer.end} className="self-start">
+            End session
           </Button>
-        ) : (
-          <Button icon={state.paused ? Play : Pause} onClick={state.paused ? timer.resume : timer.pause}>
-            {state.paused ? "Resume" : "Pause"}
-          </Button>
-        )}
-        {state.kind === "break" && <Button onClick={timer.startFocus}>Skip break</Button>}
-        <Button variant="ghost" icon={Square} onClick={timer.end}>
-          End session
-        </Button>
+        </div>
       </div>
     </>
   );

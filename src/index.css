@@ -1,91 +1,99 @@
 @import "tailwindcss";
 
 /*
- * Design tokens, in the spirit of Notion: warm neutral greys, one blue accent,
- * soft "tag" colours, hairline dividers instead of boxes.
- * The app follows the Windows light/dark setting.
+ * "Night lab" — an instrument panel for studying.
+ * Ink-blue black, one electric-lime accent, mono numerals and labels, a faint
+ * measurement grid. Lime is reserved for what matters right now (the active
+ * phase, the primary action, Learning), so it never competes for attention.
+ * Dark first; a matching "day lab" variant follows the Windows setting.
  */
 :root {
-  color-scheme: light;
-  --page: #ffffff;
-  --sidebar: #f7f7f5;
-  --hover: rgba(55, 53, 47, 0.06);
-  --active: rgba(55, 53, 47, 0.09);
-  --fg: #37352f;
-  --muted: rgba(55, 53, 47, 0.65);
-  --faint: rgba(55, 53, 47, 0.45);
-  --line: rgba(55, 53, 47, 0.09);
-  --field: rgba(242, 241, 238, 0.7);
-  --field-ring: rgba(35, 131, 226, 0.57);
-  --accent: #2383e2;
-  --accent-hover: #0077d4;
-  --danger: #eb5757;
-  --overlay: rgba(15, 15, 15, 0.6);
-  --popover: #ffffff;
-  --scroll: rgba(55, 53, 47, 0.16);
-  --scroll-hover: rgba(55, 53, 47, 0.3);
+  color-scheme: dark;
+  --page: #0b0f17;
+  --rail: #090c13;
+  --panel: #111722;
+  --panel-2: #161e2c;
+  --hover: rgba(148, 163, 184, 0.07);
+  --active: rgba(148, 163, 184, 0.12);
+  --line: rgba(148, 163, 184, 0.12);
+  --line-strong: rgba(148, 163, 184, 0.24);
+  --grid: rgba(148, 163, 184, 0.045);
+  --fg: #e6edf7;
+  --muted: #8b97ab;
+  --faint: #566174;
+  --accent: #c6f432;
+  --accent-ink: #0b0f17; /* text on lime */
+  --accent-soft: rgba(198, 244, 50, 0.1);
+  --accent-glow: rgba(198, 244, 50, 0.35);
+  --danger: #ff6b5b;
+  --overlay: rgba(3, 6, 12, 0.72);
+  --scroll: rgba(148, 163, 184, 0.16);
+  --scroll-hover: rgba(148, 163, 184, 0.32);
 
-  --tag-green-bg: #dbeddb;
-  --tag-green-fg: #1c3829;
-  --tag-gray-bg: #e3e2e0;
-  --tag-gray-fg: #32302c;
-  --tag-red-bg: #ffe2dd;
-  --tag-red-fg: #5d1715;
-  --tag-default-bg: rgba(227, 226, 224, 0.5);
-  --tag-default-fg: rgba(50, 48, 44, 0.7);
-  --bar-green: #6c9b7d;
-  --bar-gray: #9b9a97;
-  --bar-red: #e16259;
-  --bar-default: rgba(55, 53, 47, 0.16);
+  /* categories */
+  --cat-learning: #c6f432;
+  --cat-neutral: #7c8aa0;
+  --cat-distraction: #ff6b5b;
+  --cat-idle: #3a4456;
+  /* timer phases */
+  --ph-focus: #c6f432;
+  --ph-break: #4cc9f0;
+  --ph-waiting: #ffb547;
+  --ph-paused: #7c8aa0;
 }
 
-@media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: light) {
   :root {
-    color-scheme: dark;
-    --page: #191919;
-    --sidebar: #202020;
-    --hover: rgba(255, 255, 255, 0.055);
-    --active: rgba(255, 255, 255, 0.085);
-    --fg: rgba(255, 255, 255, 0.81);
-    --muted: rgba(255, 255, 255, 0.46);
-    --faint: rgba(255, 255, 255, 0.28);
-    --line: rgba(255, 255, 255, 0.094);
-    --field: rgba(255, 255, 255, 0.055);
-    --popover: #252525;
-    --scroll: rgba(255, 255, 255, 0.12);
-    --scroll-hover: rgba(255, 255, 255, 0.25);
-
-    --tag-green-bg: #2b593f;
-    --tag-green-fg: rgba(255, 255, 255, 0.88);
-    --tag-gray-bg: #5a5a5a;
-    --tag-gray-fg: rgba(255, 255, 255, 0.88);
-    --tag-red-bg: #6e3630;
-    --tag-red-fg: rgba(255, 255, 255, 0.88);
-    --tag-default-bg: rgba(255, 255, 255, 0.07);
-    --tag-default-fg: rgba(255, 255, 255, 0.6);
-    --bar-green: #4f9768;
-    --bar-gray: #7f7f7f;
-    --bar-red: #be524b;
-    --bar-default: rgba(255, 255, 255, 0.12);
+    color-scheme: light;
+    --page: #f3f5f8;
+    --rail: #e9edf2;
+    --panel: #ffffff;
+    --panel-2: #f7f9fb;
+    --hover: rgba(15, 23, 42, 0.05);
+    --active: rgba(15, 23, 42, 0.08);
+    --line: rgba(15, 23, 42, 0.1);
+    --line-strong: rgba(15, 23, 42, 0.2);
+    --grid: rgba(15, 23, 42, 0.045);
+    --fg: #0f172a;
+    --muted: #556070;
+    --faint: #8f99a8;
+    --accent: #5b8c00;
+    --accent-ink: #ffffff;
+    --accent-soft: rgba(91, 140, 0, 0.1);
+    --accent-glow: rgba(91, 140, 0, 0.25);
+    --overlay: rgba(15, 23, 42, 0.4);
+    --scroll: rgba(15, 23, 42, 0.15);
+    --scroll-hover: rgba(15, 23, 42, 0.3);
+    --cat-learning: #5b8c00;
+    --cat-neutral: #8190a5;
+    --cat-distraction: #e5484d;
+    --cat-idle: #c3cad4;
+    --ph-focus: #5b8c00;
+    --ph-break: #0891b2;
+    --ph-waiting: #d97706;
+    --ph-paused: #8190a5;
   }
 }
 
-/* Make the tokens usable as Tailwind classes: bg-page, text-muted, border-line, … */
+/* Tokens as Tailwind classes: bg-panel, text-muted, border-line, … */
 @theme inline {
   --color-page: var(--page);
-  --color-sidebar: var(--sidebar);
+  --color-rail: var(--rail);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
   --color-hover: var(--hover);
   --color-active: var(--active);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-faint: var(--faint);
-  --color-line: var(--line);
-  --color-field: var(--field);
   --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
-  --color-popover: var(--popover);
-  --font-sans: ui-sans-serif, "Segoe UI Variable Text", "Segoe UI", -apple-system, Helvetica, Arial, sans-serif;
+  --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
 }
 
 html,
@@ -99,21 +107,65 @@ body {
   color: var(--fg);
   font-family: var(--font-sans);
   font-size: 14px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   overflow: hidden; /* scrolling happens inside the content pane */
   cursor: default;
 }
 
-::selection {
-  background: rgba(35, 131, 226, 0.28);
+/* Faint measurement grid behind the content, fading out towards the bottom. */
+.lab-grid {
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 40%, transparent 100%);
 }
 
-/* Thin, quiet scrollbars that only darken on hover. */
-::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+/* Small uppercase mono label used for sections, fields and table headers. */
+.label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
-::-webkit-scrollbar-track {
+
+/* Page sections slide in one after another. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.rise > * {
+  animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.rise > *:nth-child(2) { animation-delay: 60ms; }
+.rise > *:nth-child(3) { animation-delay: 120ms; }
+.rise > *:nth-child(4) { animation-delay: 180ms; }
+.rise > *:nth-child(5) { animation-delay: 240ms; }
+.rise > *:nth-child(n + 6) { animation-delay: 300ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rise > * {
+    animation: none;
+  }
+}
+
+::selection {
+  background: var(--accent-glow);
+}
+
+/* Thin scrollbars that only light up on hover. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
@@ -125,15 +177,7 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background-color: var(--scroll-hover);
 }
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
 
-input[type="checkbox"] {
-  accent-color: var(--accent);
-}
-
-/* Number inputs without the spinner arrows. */
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
@@ -142,4 +186,9 @@ input[type="number"]::-webkit-outer-spin-button {
 
 button {
   cursor: default;
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Copy, Eye, EyeOff, RefreshCw, Settings } from "lucide-react";
+import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { Button, PageHeader, Section, Switch, TextInput, useConfirm } from "../components/ui";
 import { useSetting } from "../lib/settings";
 import { useNow } from "../lib/timer";
@@ -8,16 +8,19 @@ import { useNow } from "../lib/timer";
 export default function SettingsPage() {
   return (
     <>
-      <PageHeader icon={Settings} title="Settings" />
+      <PageHeader index="03" section="Settings" title="Tune the instrument" description="Saved instantly. Defaults are what the app ships with." />
 
       <Section title="Timer">
+        <Rows>
         <NumberRow settingKey="default_focus_min" label="Default focus length" hint="Pre-filled when you start a session." fallback={25} min={1} max={180} unit="min" />
         <NumberRow settingKey="default_break_min" label="Default break length" fallback={5} min={1} max={60} unit="min" />
         <BoolRow settingKey="sound" fallback label="Sound at phase changes" hint="A short chime when a focus block or break ends." />
         <HotkeyRow />
+        </Rows>
       </Section>
 
       <Section title="Tracking">
+        <Rows>
         <NumberRow
           settingKey="idle_minutes"
           label="Idle after"
@@ -33,23 +36,31 @@ export default function SettingsPage() {
           label="Store window titles"
           hint="Titles can contain file names, chat names or email subjects. Off = only the app name (and in Chrome the site's domain) is saved."
         />
+        </Rows>
       </Section>
 
       <Section title="Chrome extension" description="Lets the app see which site you're on. It only talks to this PC.">
-        <ExtensionSettings />
+        <Rows>
+          <ExtensionSettings />
+        </Rows>
       </Section>
     </>
   );
 }
 
+/** Rows separated by hairlines. */
+function Rows({ children }: { children: ReactNode }) {
+  return <div className="divide-y divide-line border-y border-line">{children}</div>;
+}
+
 /** Label + description on the left, control on the right. */
 function Row({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-8 py-3">
+    <div className="flex items-center gap-8 px-1 py-4">
       <div className="min-w-0 flex-1">
-        <div>{label}</div>
-        {hint && <div className="mt-0.5 text-[13px] text-muted">{hint}</div>}
-        {error && <div className="mt-0.5 text-[13px] text-danger">{error}</div>}
+        <div className="font-medium">{label}</div>
+        {hint && <div className="mt-1 max-w-md text-[12.5px] text-muted">{hint}</div>}
+        {error && <div className="mt-1 text-[12.5px] text-danger">{error}</div>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
@@ -82,9 +93,9 @@ function NumberRow(props: { settingKey: string; label: string; hint?: string; fa
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => Number(draft) !== value && save(Number(draft))}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          className="w-20 text-right"
+          className="w-20 text-right font-mono tabular-nums"
         />
-        <span className="w-7 text-muted">{props.unit}</span>
+        <span className="w-7 font-mono text-[12px] text-faint">{props.unit}</span>
       </span>
     </Row>
   );
@@ -147,13 +158,19 @@ function ExtensionSettings() {
     <>
       <Row label="Status" error={info.server_error}>
         <span className="inline-flex items-center gap-2 text-[13px]">
-          <span className="h-2 w-2 rounded-full" style={{ background: connected ? "var(--bar-green)" : "var(--bar-default)" }} />
-          {connected ? `Connected · last report ${Math.round((now - info.last_report_at!) / 1000)} s ago` : <span className="text-muted">Not connected</span>}
+          <span className={`h-1.5 w-1.5 rounded-full ${connected ? "animate-pulse" : ""}`} style={{ background: connected ? "var(--accent)" : "var(--faint)" }} />
+          {connected ? (
+            <span className="font-mono text-[12px]">
+              ONLINE · {Math.round((now - info.last_report_at!) / 1000)}s ago
+            </span>
+          ) : (
+            <span className="font-mono text-[12px] text-muted">OFFLINE</span>
+          )}
         </span>
       </Row>
       <Row label="Token" hint="Paste it into the extension's options page (see README).">
         <span className="inline-flex items-center gap-1">
-          <code className="w-64 truncate rounded-md bg-field px-2.5 py-1.5 font-mono text-[12px] ring-1 ring-line">
+          <code className="w-64 truncate rounded-[3px] border border-line bg-panel-2 px-2.5 py-1.5 font-mono text-[12px]">
             {shown ? info.token : "•".repeat(32)}
           </code>
           <Button variant="ghost" icon={shown ? EyeOff : Eye} onClick={() => setShown(!shown)} aria-label={shown ? "Hide token" : "Show token"} className="px-2" />
