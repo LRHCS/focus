@@ -480,6 +480,19 @@ fn set_app_icon(app: AppHandle, window: RgbaIcon, tray: RgbaIcon) -> Result<(), 
     Ok(())
 }
 
+/// The app's own taskbar identity, deliberately different from the Start-menu
+/// shortcut's `ch.focus.app` (see win::set_process_app_id).
+const TASKBAR_APP_ID: &str = "ch.focus.app.window";
+
+/// Match the hidden title-bar strip to the page background (dark or light),
+/// so no line shows at the top edge of the frameless windows.
+fn match_caption_to_theme(hwnd: Option<isize>, theme: tauri::Result<tauri::Theme>) {
+    if let Some(hwnd) = hwnd {
+        let page = if theme.ok() == Some(tauri::Theme::Light) { 0xf3f5f8 } else { 0x0b0f17 };
+        win::set_caption_color(hwnd, page);
+    }
+}
+
 #[tauri::command]
 fn get_autostart(app: AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
@@ -743,6 +756,9 @@ fn get_session(state: State<AppState>, id: i64) -> Result<db::SessionDetail, Str
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before any window exists, so the taskbar shows our accent icon (see win.rs).
+    win::set_process_app_id(TASKBAR_APP_ID);
+
     tauri::Builder::default()
         // Must be the first plugin: if Focus is already running, a second start
         // just brings the existing window forward and exits (no second tracker,
@@ -843,6 +859,7 @@ pub fn run() {
                 if let Ok(hwnd) = main.hwnd() {
                     win::remove_border(hwnd.0 as isize);
                 }
+                match_caption_to_theme(main.hwnd().ok().map(|h| h.0 as isize), main.theme());
             }
 
             spawn_ticker(app.handle().clone());
@@ -861,6 +878,9 @@ pub fn run() {
         // Closing the main window only hides it to the tray. The mini window has no
         // close button; it closes when the session ends.
         .on_window_event(|window, event| {
+            if let WindowEvent::ThemeChanged(_) = event {
+                match_caption_to_theme(window.hwnd().ok().map(|h| h.0 as isize), window.theme());
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();

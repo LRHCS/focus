@@ -1,6 +1,6 @@
 [package]
 name = "focus"
-version = "1.0.1"
+version = "1.0.2"
 description = "Pomodoro study app with tracking, soft blocking and daily feedback"
 authors = []
 edition = "2024"
@@ -25,7 +25,7 @@ rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-window-state = "2"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 axum = "0.8"
 tokio = { version = "1", features = ["net", "time"] }
 getrandom = "0.3"

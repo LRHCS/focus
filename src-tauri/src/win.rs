@@ -149,3 +149,28 @@ pub fn remove_border(hwnd: isize) {
         )
     };
 }
+
+/// Give the app its own taskbar identity (AppUserModelID).
+///
+/// When Focus is started from its Start-menu shortcut, Windows gives the
+/// process the shortcut's ID (ch.focus.app) and then shows the *shortcut's*
+/// icon on the taskbar, ignoring the accent-coloured icon the app sets. With a
+/// different ID the taskbar uses the window's own icon again. Must run before
+/// any window exists.
+pub fn set_process_app_id(id: &str) {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(id)) };
+}
+
+/// Colour of the window's (otherwise invisible) title-bar area, as 0xRRGGBB.
+/// Windows still paints a 1 px strip of it at the top edge of frameless
+/// windows that keep a shadow; matching it to the page hides that line.
+pub fn set_caption_color(hwnd: isize, rgb: u32) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR};
+    // COLORREF is 0x00BBGGRR.
+    let colorref = ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);
+    let _ = unsafe {
+        DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_CAPTION_COLOR, &colorref as *const u32 as *const _, size_of::<u32>() as u32)
+    };
+}
