@@ -4,7 +4,7 @@
  *
  * Sign-in:
  * - Email + password: straight to Supabase.
- * - Google / GitHub: PKCE. Supabase gives us a URL, Rust opens it in your
+ * - Google / GitHub / Notion: PKCE. Supabase gives us a URL, Rust opens it in your
  *   browser (`open_sign_in`), the browser comes back to the app's local server
  *   (127.0.0.1:47821/auth/callback), which hands the code to this window
  *   ("oauth-code" event), and we trade it for a session.
@@ -28,6 +28,8 @@ export const supabase = createClient(url ?? "https://missing.supabase.co", key ?
 
 const REDIRECT = "http://127.0.0.1:47821/auth/callback";
 
+export type OAuthProvider = "google" | "github" | "notion";
+
 /** Throw Supabase errors as plain Errors with their message. */
 async function run<R extends { data: unknown; error: { message: string } | null }>(q: PromiseLike<R>): Promise<R["data"]> {
   const { data, error } = await q;
@@ -42,7 +44,7 @@ export const auth = {
   /** Returns true if Supabase wants the email confirmed first. */
   signUp: async (email: string, password: string) => !(await run(supabase.auth.signUp({ email, password }))).session,
   signOut: () => supabase.auth.signOut(),
-  oauth: async (provider: "google" | "github") => {
+  oauth: async (provider: OAuthProvider) => {
     const { url } = await run(supabase.auth.signInWithOAuth({ provider, options: { redirectTo: REDIRECT, skipBrowserRedirect: true } }));
     if (!url) throw new Error("Supabase didn't return a sign-in page.");
     await invoke("open_sign_in", { url });

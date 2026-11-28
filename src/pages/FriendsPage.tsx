@@ -9,7 +9,7 @@ import { dayKey } from "../lib/aggregate";
 import { formatDuration } from "../lib/session";
 import { useScoreSettings } from "../lib/settings";
 import { useNow } from "../lib/timer";
-import { auth, configured, social, useSession } from "../lib/social/api";
+import { auth, configured, social, useSession, type OAuthProvider } from "../lib/social/api";
 import { friendLists, liveText, nameOf, PROFILE_CREATED, USERNAME, weekStart, weeklyRanking, type DayStat, type Friendship, type LiveRow, type Profile } from "../lib/social/model";
 
 export default function FriendsPage() {
@@ -88,7 +88,7 @@ function SignIn() {
       const confirm = await auth.signUp(email.trim(), password);
       if (confirm) setMessage({ error: false, text: "Check your email and click the link, then sign in here." });
     });
-  const oauth = (p: "google" | "github") =>
+  const oauth = (p: OAuthProvider) =>
     act(async () => {
       await auth.oauth(p);
       setMessage({ error: false, text: "Finish signing in in your browser — this window updates by itself." });
@@ -97,12 +97,15 @@ function SignIn() {
   return (
     <Panel className="mx-auto max-w-md px-6 py-6">
       <div className="label">{mode === "in" ? "Sign in" : "Create account"}</div>
-      <div className="mt-4 grid grid-cols-2 gap-2">
+      <div className="mt-4 grid grid-cols-3 gap-2">
         <Button onClick={() => oauth("google")} disabled={busy}>
           Google
         </Button>
         <Button onClick={() => oauth("github")} disabled={busy}>
           GitHub
+        </Button>
+        <Button onClick={() => oauth("notion")} disabled={busy}>
+          Notion
         </Button>
       </div>
       <div className="my-5 flex items-center gap-3 text-[12px] text-faint">

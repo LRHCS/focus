@@ -846,7 +846,7 @@ fn show_main_window(app: AppHandle) {
     show_main(&app);
 }
 
-/// Open the Supabase sign-in page (Google / GitHub) in the default browser.
+/// Open the Supabase sign-in page (Google / GitHub / Notion) in the default browser.
 /// Only that one kind of URL is accepted, and only in the Social build.
 #[tauri::command]
 fn open_sign_in(url: String) -> Result<(), String> {

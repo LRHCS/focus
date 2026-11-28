@@ -103,6 +103,7 @@ Both use the same data folder, so switching keeps your history. Run only one at 
    - **Email**: on. Keep "Confirm email" on (new accounts get a link) or turn it off for quicker testing.
    - **GitHub**: create an OAuth app at github.com/settings/developers with callback URL `https://<project>.supabase.co/auth/v1/callback`, paste its client ID and secret into Supabase.
    - **Google**: in Google Cloud Console create an OAuth client (type "Web application") with the same callback URL as an authorised redirect URI, paste ID and secret into Supabase.
+   - **Notion**: at notion.so/profile/integrations create a new integration of type **Public**, set its redirect URI to the same callback URL, and paste its OAuth client ID and secret into Supabase. This is separate from the internal integration used for Notion tasks.
 5. Copy `.env.social.local.example` to `.env.social.local` and fill in the project URL and the **anon / publishable** key from **Project Settings → API**. (The anon key is meant to ship in apps; never use the service_role key.)
 
 ### Build
@@ -113,4 +114,4 @@ npm.cmd run release        # both installers
 npm.cmd run social:dev     # run the Social build in development
 ```
 
-Google and GitHub sign-in open your browser; it comes back to the app's local server (`127.0.0.1:47821/auth/callback`, the port the Chrome extension also uses) and the app finishes signing in by itself.
+Google, GitHub and Notion sign-in open your browser; it comes back to the app's local server (`127.0.0.1:47821/auth/callback`, the port the Chrome extension also uses) and the app finishes signing in by itself.
