@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildQuery, detectConfig, doneUpdate, dueLabel, move, parseTask, type NotionConfig, type PropSchema } from "./notion";
+import { buildQuery, detectConfig, doneUpdate, dueLabel, move, parseTask, resolveDone, type NotionConfig, type PropSchema } from "./notion";
 
 const cfg = (done: NotionConfig["done"]): NotionConfig => ({ dataSourceId: "ds", dataSourceName: "Tasks", titleProp: "Name", dueProp: "Due", done });
 
 describe("detectConfig", () => {
-  it("prefers a status with a Complete group over a checkbox", () => {
+  it("prefers a status's Complete group over a checkbox", () => {
     const props: Record<string, PropSchema> = {
       Name: { name: "Name", type: "title" },
       Created: { name: "Created", type: "date" },
@@ -27,7 +27,7 @@ describe("detectConfig", () => {
         },
       },
     };
-    expect(detectConfig(props)).toEqual({ titleProp: "Name", dueProp: "Deadline", done: { kind: "status", prop: "Status", value: "Finished ✓" } });
+    expect(detectConfig(props)).toEqual({ titleProp: "Name", dueProp: "Deadline", done: { kind: "status", prop: "Status", group: "Complete" } });
   });
 
   it("falls back to a checkbox named like done, then a select with a done option", () => {
@@ -63,15 +63,46 @@ describe("queries and updates", () => {
   });
 
   it("drops the date filter when showing all open tasks", () => {
-    expect(buildQuery(cfg({ kind: "status", prop: "Status", value: "Done" }), now, true).filter).toEqual({
-      property: "Status",
-      status: { does_not_equal: "Done" },
+    expect(buildQuery(cfg({ kind: "select", prop: "Stage", value: "Done" }), now, true).filter).toEqual({
+      property: "Stage",
+      select: { does_not_equal: "Done" },
     });
+  });
+
+  it("treats every option in the status group as done", () => {
+    const schema: Record<string, PropSchema> = {
+      Status: {
+        name: "Status",
+        type: "status",
+        status: {
+          options: [
+            { id: "1", name: "Not Started" },
+            { id: "2", name: "Good" },
+            { id: "3", name: "Completed" },
+          ],
+          groups: [
+            { name: "To-do", option_ids: ["1"] },
+            { name: "Complete", option_ids: ["2", "3"] },
+          ],
+        },
+      },
+    };
+    const done = resolveDone({ kind: "status", prop: "Status", group: "Complete" }, schema);
+    expect(buildQuery(cfg(done), now, true).filter).toEqual({
+      and: [
+        { property: "Status", status: { does_not_equal: "Good" } },
+        { property: "Status", status: { does_not_equal: "Completed" } },
+      ],
+    });
+    // ✓ Done sets the option that reads like "done", not just the first one.
+    expect(doneUpdate(done)).toEqual({ properties: { Status: { status: { name: "Completed" } } } });
+    // Old setups that saved one option keep working.
+    expect(resolveDone({ kind: "status", prop: "Status", value: "Good" }, schema)).toMatchObject({ options: ["Good"] });
   });
 
   it("sets the right value for each done mapping", () => {
     expect(doneUpdate({ kind: "checkbox", prop: "Done" })).toEqual({ properties: { Done: { checkbox: true } } });
-    expect(doneUpdate({ kind: "status", prop: "Status", value: "Done" })).toEqual({ properties: { Status: { status: { name: "Done" } } } });
+    expect(doneUpdate({ kind: "status", prop: "Status", group: "Complete", options: ["Done"] })).toEqual({ properties: { Status: { status: { name: "Done" } } } });
     expect(doneUpdate({ kind: "select", prop: "Stage", value: "Fertig" })).toEqual({ properties: { Stage: { select: { name: "Fertig" } } } });
   });
 

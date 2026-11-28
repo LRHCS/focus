@@ -6,10 +6,17 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 
-/** How "done" is stored in the database. */
+/**
+ * How "done" is stored in the database. For a status it's a whole group
+ * (Notion's To-do / In progress / Complete): every option in it counts as done.
+ * `options` is filled in from the live schema before querying (see `resolveDone`),
+ * so options added in Notion later are included. `value` = old saved setups
+ * that named one option.
+ */
 export type DoneMapping =
   | { kind: "checkbox"; prop: string }
-  | { kind: "status" | "select"; prop: string; value: string };
+  | { kind: "select"; prop: string; value: string }
+  | { kind: "status"; prop: string; group?: string; value?: string; options?: string[] };
 
 /** Saved in the "notion_config" setting. */
 export type NotionConfig = {
@@ -47,7 +54,10 @@ export function detectConfig(props: Record<string, PropSchema>): Partial<Omit<No
   const selects = list.filter((p) => p.type === "select");
   const status = prefer(statuses, /status|state/i);
   const statusDone = status && doneOption(status);
-  if (status && statusDone) {
+  const group = status?.status?.groups?.find((g) => /complete/i.test(g.name));
+  if (status && group) {
+    out.done = { kind: "status", prop: status.name, group: group.name };
+  } else if (status && statusDone) {
     out.done = { kind: "status", prop: status.name, value: statusDone };
   } else if (checkboxes.length) {
     out.done = { kind: "checkbox", prop: prefer(checkboxes, DONE_NAME).name };
@@ -66,17 +76,35 @@ export function doneOption(p: PropSchema): string | undefined {
   return (inGroup ?? options.find((o) => DONE_NAME.test(o.name)))?.name;
 }
 
+/** Option names in a status group. */
+export function groupOptions(p: PropSchema | undefined, group: string): string[] {
+  const g = p?.status?.groups?.find((x) => x.name === group);
+  return (p?.status?.options ?? []).filter((o) => g?.option_ids.includes(o.id)).map((o) => o.name);
+}
+
+/** Fill in which options count as done (status groups), from the live schema. */
+export function resolveDone(done: DoneMapping, props: Record<string, PropSchema>): DoneMapping {
+  if (done.kind !== "status") return done;
+  const options = done.group ? groupOptions(props[done.prop], done.group) : done.value ? [done.value] : [];
+  return { ...done, options };
+}
+
+/** The option ✓ Done sets for a status group: one named like done/complete, else the first. */
+export function doneValue(options: string[]): string | undefined {
+  return options.find((o) => DONE_NAME.test(o)) ?? options[0];
+}
+
 /** "YYYY-MM-DD" in local time. */
 export function localDate(ms: number): string {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Filter: not done. */
-function notDone(done: DoneMapping) {
-  return done.kind === "checkbox"
-    ? { property: done.prop, checkbox: { equals: false } }
-    : { property: done.prop, [done.kind]: { does_not_equal: done.value } };
+/** Filter: not done. A status group becomes "none of its options". */
+function notDone(done: DoneMapping): object[] {
+  if (done.kind === "checkbox") return [{ property: done.prop, checkbox: { equals: false } }];
+  if (done.kind === "select") return [{ property: done.prop, select: { does_not_equal: done.value } }];
+  return (done.options ?? []).map((o) => ({ property: done.prop, status: { does_not_equal: o } }));
 }
 
 /**
@@ -85,16 +113,22 @@ function notDone(done: DoneMapping) {
  */
 export function buildQuery(cfg: NotionConfig, now: number, all = false, days = 7) {
   const due = { property: cfg.dueProp, date: { on_or_before: localDate(now + days * 86_400_000) } };
+  const parts = [...notDone(cfg.done), ...(all ? [] : [due])];
   return {
-    filter: all ? notDone(cfg.done) : { and: [notDone(cfg.done), due] },
+    filter: parts.length === 1 ? parts[0] : { and: parts },
     sorts: [{ property: cfg.dueProp, direction: "ascending" }],
     page_size: 100,
   };
 }
 
-/** Body for PATCH /v1/pages/{id}: set the done value. */
+/** Body for PATCH /v1/pages/{id}: set the done value (status: needs `options`, see resolveDone). */
 export function doneUpdate(done: DoneMapping) {
-  const value = done.kind === "checkbox" ? { checkbox: true } : { [done.kind]: { name: done.value } };
+  const value =
+    done.kind === "checkbox"
+      ? { checkbox: true }
+      : done.kind === "select"
+        ? { select: { name: done.value } }
+        : { status: { name: doneValue(done.options ?? []) } };
   return { properties: { [done.prop]: value } };
 }
 
@@ -147,7 +181,15 @@ export const notion = {
   sources: async () =>
     (await request<{ results: { id: string; title?: RichText }[] }>("POST", "/v1/search", { filter: { property: "object", value: "data_source" }, page_size: 100 })).results,
   schema: async (id: string) => (await request<{ properties: Record<string, PropSchema> }>("GET", `/v1/data_sources/${id}`)).properties,
-  tasks: async (cfg: NotionConfig, all = false) =>
-    (await request<{ results: Page[] }>("POST", `/v1/data_sources/${cfg.dataSourceId}/query`, buildQuery(cfg, Date.now(), all))).results.map((p) => parseTask(p, cfg)),
-  markDone: (cfg: NotionConfig, pageId: string) => request("PATCH", `/v1/pages/${pageId}`, doneUpdate(cfg.done)),
+  tasks: async (cfg: NotionConfig, all = false) => {
+    const live = await withLiveDone(cfg);
+    return (await request<{ results: Page[] }>("POST", `/v1/data_sources/${cfg.dataSourceId}/query`, buildQuery(live, Date.now(), all))).results.map((p) => parseTask(p, cfg));
+  },
+  markDone: async (cfg: NotionConfig, pageId: string) => request("PATCH", `/v1/pages/${pageId}`, doneUpdate((await withLiveDone(cfg)).done)),
 };
+
+/** A status group's options come from the live schema (one extra request). */
+async function withLiveDone(cfg: NotionConfig): Promise<NotionConfig> {
+  if (cfg.done.kind !== "status") return cfg;
+  return { ...cfg, done: resolveDone(cfg.done, await notion.schema(cfg.dataSourceId)) };
+}

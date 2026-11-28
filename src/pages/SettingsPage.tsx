@@ -514,8 +514,18 @@ function NotionSettings() {
   // Start from the saved setup and load its properties.
   useEffect(() => {
     if (!connected || !saved.value || draft) return;
-    setDraft(saved.value);
-    run(async () => setProps(await notion.schema(saved.value!.dataSourceId)));
+    const cfg = saved.value;
+    run(async () => {
+      const schema = await notion.schema(cfg.dataSourceId);
+      setProps(schema);
+      const d = cfg.done;
+      if (d.kind === "status" && !d.group && d.value) {
+        const p = schema[d.prop];
+        const id = p?.status?.options.find((o) => o.name === d.value)?.id;
+        const group = p?.status?.groups?.find((g) => id && g.option_ids.includes(id))?.name;
+        setDraft({ ...cfg, done: { kind: "status", prop: d.prop, group } });
+      } else setDraft(cfg);
+    });
   }, [connected, saved.value]);
 
   const connect = () =>
@@ -584,11 +594,20 @@ function NotionSettings() {
   const setDone = (name: string) => {
     const p = props[name];
     if (!draft || !p) return;
-    const done: DoneMapping = p.type === "checkbox" ? { kind: "checkbox", prop: name } : { kind: p.type as "status" | "select", prop: name, value: doneOption(p) ?? "" };
+    const complete = p.status?.groups?.find((g) => /complete/i.test(g.name))?.name ?? p.status?.groups?.slice(-1)[0]?.name ?? "";
+    const done: DoneMapping =
+      p.type === "checkbox" ? { kind: "checkbox", prop: name } : p.type === "status" ? { kind: "status", prop: name, group: complete } : { kind: "select", prop: name, value: doneOption(p) ?? "" };
     setDraft({ ...draft, done });
   };
-  const options = (doneProp?.status?.options ?? doneProp?.select?.options ?? []).map((o) => o.name);
-  const complete = draft && draft.titleProp && draft.dueProp && draft.done.prop && (draft.done.kind === "checkbox" || draft.done.value);
+  // Status: choose a group (all its options count as done). Select: choose one option.
+  const options = (doneProp?.status ? (doneProp.status.groups ?? []) : (doneProp?.select?.options ?? [])).map((o) => o.name);
+  const doneChoice = !draft ? "" : draft.done.kind === "status" ? (draft.done.group ?? "") : draft.done.kind === "select" ? draft.done.value : "";
+  const setDoneChoice = (v: string) => {
+    if (!draft) return;
+    if (draft.done.kind === "status") setDraft({ ...draft, done: { kind: "status", prop: draft.done.prop, group: v } });
+    if (draft.done.kind === "select") setDraft({ ...draft, done: { ...draft.done, value: v } });
+  };
+  const complete = draft && draft.titleProp && draft.dueProp && draft.done.prop && (draft.done.kind === "checkbox" || doneChoice);
   const changed = JSON.stringify(draft) !== JSON.stringify(saved.value);
 
   return (
@@ -618,13 +637,13 @@ function NotionSettings() {
           <Row label="Due date" hint="Tasks due in the next 7 days (and overdue ones) are listed.">
             <PropSelect value={draft.dueProp} items={byType("date")} onChange={(v) => setDraft({ ...draft, dueProp: v })} />
           </Row>
-          <Row label="Done" hint="A checkbox, or a status / select plus the option that means done. ✓ Done sets it.">
+          <Row label="Done" hint="A checkbox, a status plus the group that means done (every option in it counts), or a select plus its done option.">
             <span className="flex gap-2">
               <PropSelect value={draft.done.prop} items={byType("checkbox", "status", "select")} onChange={setDone} />
               {draft.done.kind !== "checkbox" && (
-                <Select value={draft.done.value} onChange={(e) => setDraft({ ...draft, done: { ...(draft.done as Extract<DoneMapping, { value: string }>), value: e.target.value } })} className="w-36">
+                <Select value={doneChoice} onChange={(e) => setDoneChoice(e.target.value)} className="w-36">
                   <option value="" disabled>
-                    Option…
+                    {draft.done.kind === "status" ? "Group…" : "Option…"}
                   </option>
                   {options.map((o) => (
                     <option key={o} value={o}>
