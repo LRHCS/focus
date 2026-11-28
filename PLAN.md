@@ -1,0 +1,239 @@
+# Focus — Plan
+
+Status: **draft, waiting for approval.** No code yet.
+
+---
+
+## 0. Prerequisites (you install these)
+
+| Tool | Status on your PC |
+|---|---|
+| Node 22 / npm 10 | ✅ installed |
+| Rust 1.89, `stable-x86_64-pc-windows-msvc` | ✅ installed |
+| WebView2 runtime | ✅ installed |
+| Git | ✅ installed |
+| **Visual Studio Build Tools 2022, "Desktop development with C++" workload** (MSVC linker + Windows 11 SDK) | ❌ **missing**: Rust can't link on Windows without it |
+
+Install it from https://visualstudio.microsoft.com/visual-cpp-build-tools/, tick **Desktop development with C++**, and keep the default components (MSVC v143 + Windows 11 SDK). Then reboot. Milestone 1 can't start until this is done.
+
+---
+
+## 1. Decisions (from your answers)
+
+| # | Topic | Decision |
+|---|---|---|
+| Setup | Location / VCS | `C:\Coding\focus`, local git only, npm, English UI |
+| Timer | Session model | A **study session** = focus → break → focus → break … until **you end it**. No round counting, no long break. You pick focus and break lengths when you start (presets + custom; defaults 25/5). |
+| Timer | Auto-advance | Breaks start automatically; the next focus block waits for a click in the mini window. |
+| Timer | Mini window | Visible for the whole session (focus = red, break = green, paused = grey). Closes when the session ends. |
+| Timer | End of session | Main window comes back and opens the **Session Report** (§6). |
+| Timer | Self-rating | 1–5 prompt in the mini window after each focus block. Skippable, disappears after 60 s. |
+| Tracking | When | **Only during a study session** (focus + breaks). Nothing is recorded otherwise. |
+| Tracking | Idle | > 2 min without input = idle, **unless** the extension reports an audible tab or the foreground window is fullscreen (lectures). |
+| Tracking | Browser | **Chrome only.** Domain + page title are stored, never the full URL. Titles follow the "store titles" setting (default on). |
+| Day | Boundary | A day runs **04:00 → 04:00** (configurable). |
+| Rules | Matching | Domain level, with wildcards (`*.ethz.ch`). Process names match case-insensitively (`code.exe`). |
+| Blocking | Model | **Default-deny during focus.** Every app and site is blocked *unless* it's on the allowed list (your ETH/Learning stuff + a small system list). Breaks never block. |
+| Blocking | Unblocking | Each rule has an **"allowed during focus"** toggle that you control. Learning rules start allowed; everything else starts blocked. |
+| Blocking | Overlay | Shown on the monitor that has the blocked window. |
+| Blocking | Site page | "Back to work" goes back in history, or closes the tab if there's no history. |
+| Blocking | Override | 5 min for that app/site, or until the focus phase ends, whichever comes first. |
+| Extension | Pairing | Fixed port `127.0.0.1:47821`. A random token is generated on first run; you copy it from Settings into the extension options once. |
+| Score | Formula | See §5. Idle counts as not-Learning. Self-rating is shown next to the score, never inside it. |
+| Split | Rust vs TS | Rust: OS access, tracker, classifier, timer state, HTTP server, DB writes. **TypeScript: all aggregation and the focus score** (Vitest tests). |
+
+### Defaults I picked for questions you skipped (change any of them)
+- **Q7 hotkey:** `Ctrl+Alt+F` toggles the mini window, rebindable in Settings.
+- **Q15 rule conflicts:** the most specific match wins. Exact process/domain beats a wildcard, and a longer wildcard beats a shorter one (`*.moodle.ethz.ch` > `*.ethz.ch`).
+
+---
+
+## 2. Architecture
+
+```
+┌────────────────────────── Tauri app (focus.exe) ──────────────────────────┐
+│                                                                            │
+│  Rust core (src-tauri/src)                                                 │
+│   ├─ timer.rs      session state machine (phase, ends_at, paused)          │
+│   ├─ tracker.rs    every 2 s: foreground window → process, title,          │
+│   │                idle (GetLastInputInfo), fullscreen check               │
+│   ├─ classify.rs   rules → category + allowed?   (unit-tested)             │
+│   ├─ blocker.rs    focus phase + not allowed + no override → overlay       │
+│   ├─ server.rs     axum on 127.0.0.1:47821, bearer token                   │
+│   ├─ db.rs         rusqlite, migrations, inserts + simple range queries    │
+│   └─ commands.rs   #[tauri::command] glue for the UI                       │
+│                                                                            │
+│  Windows (React + TS + Tailwind, one Vite app, routed by window label)     │
+│   ├─ main      dashboard, history, session report, settings, rules         │
+│   ├─ mini      frameless, always-on-top, draggable, remembers position     │
+│   └─ overlay   full-screen semi-transparent block screen                   │
+│                                                                            │
+│  src/lib/score.ts, aggregate.ts   pure functions, Vitest-tested            │
+└────────────────────────────────────────────────────────────────────────────┘
+          ▲  GET /state  (phase, allowed domains, overrides)
+          │  POST /tab    (domain, title, audible)   every change + 5 s heartbeat
+          │  POST /block  (domain, outcome)
+┌─────────┴──────────── Chrome extension (MV3, /extension) ─────────────────┐
+│ service worker: tab listeners → POST /tab; checks each navigation against  │
+│ /state; redirects blocked tabs to block.html. Unreachable → fail open +    │
+│ grey badge.                                                                │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Why the timer is in Rust:** the main window is hidden during a session, and the tracker and blocker both need to know the current phase. Keeping the timer state in one place (Rust) avoids syncing it between windows. It's about 100 lines of plain state-machine code.
+
+**Chrome itself (`chrome.exe`) is never blocked as an app.** Site blocking happens in the extension. Chrome-internal pages (`chrome://…`, new tab) are allowed. Local PDFs opened in Chrome (`file://…pdf`) count as the pseudo-domain `local-pdf` → Learning.
+
+**System allow-list (seeded, editable, hidden behind an "advanced" toggle):** `explorer.exe`, `focus.exe`, `ShellExperienceHost.exe`, `StartMenuExperienceHost.exe`, `SearchHost.exe`, `LockApp.exe`, `Taskmgr.exe`, `SystemSettings.exe`, `TextInputHost.exe`. These are Neutral but allowed during focus, so the Windows shell can't trigger blocks.
+
+---
+
+## 3. Data model (SQLite, `%APPDATA%\ch.focus.app\focus.db`)
+
+```sql
+study_sessions (id, started_at, ended_at, focus_min, break_min, task_label)
+phases         (id, session_id, kind 'focus'|'break'|'waiting', started_at, ended_at,
+                paused_ms, completed BOOL, self_rating NULL|1..5)
+events         (id, session_id, phase_id, started_at, ended_at,
+                app TEXT, title TEXT NULL, domain TEXT NULL,
+                category 'learning'|'neutral'|'distraction'|'idle')
+rules          (id, kind 'app'|'domain', pattern, category,
+                allowed_in_focus BOOL, is_system BOOL, created_at)
+block_events   (id, session_id, phase_id, at, kind 'app'|'site', target,
+                outcome 'returned'|'overrode')
+settings       (key PRIMARY KEY, value JSON)
+```
+
+- `waiting` = the gap between a break ending and you clicking "Start focus". It's recorded so the insights can measure break overruns and what you did during them.
+- Timestamps are Unix ms (UTC). The day boundary is applied in TS when grouping.
+- `events` are written when a sample differs from the open event (app, domain, title, category, idle), or when the phase changes. The open event's `ended_at` is updated every 2 s, so a crash loses at most 2 s.
+- The category is stored on the event when it's recorded. If you reclassify later, the events table is updated too, so the dashboard reflects the new category.
+- Migrations: a numbered SQL list in `db.rs`, version kept in `PRAGMA user_version`.
+
+---
+
+## 4. Seed rules (please review)
+
+**Learning (allowed in focus)**
+- Notes / study: `notion.exe`, `anki.exe`
+- Programming apps: `code.exe`, `cursor.exe`, `devenv.exe` (Visual Studio), `pycharm64.exe`, `idea64.exe`, `clion64.exe`, `webstorm64.exe`, `datagrip64.exe`, `WindowsTerminal.exe`, `powershell.exe`, `pwsh.exe`, `cmd.exe`, `git-bash.exe`, `python.exe`, `node.exe`, `jupyter-lab.exe`
+- Claude: `claude.exe` (desktop app)
+- Domains: `*.ethz.ch`, `local-pdf`, `localhost` / `127.0.0.1` (dev servers, Jupyter), `notion.so`, `*.notion.so`, `notion.site`, `claude.ai`, `leetcode.com`, `ankiweb.net`, `stackoverflow.com`, `*.stackexchange.com`, `github.com`, `docs.python.org`, `developer.mozilla.org`, `*.readthedocs.io`, `docs.rs`, `react.dev`, `nextjs.org`, `tailwindcss.com`, `typescriptlang.org`, `wikipedia.org`, `*.wikipedia.org`
+
+**Distraction (blocked)**
+- Apps: `steam.exe`, `discord.exe`, `spotify.exe`
+- Domains: `youtube.com`, `*.youtube.com`, `instagram.com`, `reddit.com`, `netflix.com`, `twitch.tv`, `x.com`, `tiktok.com`, `9gag.com`
+
+**Neutral, blocked** (everything else, plus a few explicit ones so they show in the list): `whatsapp.exe`, `telegram.exe`, `chatgpt.com`, `mail.google.com`, `outlook.live.com`
+
+You can switch any of these to allowed later in the Rules page.
+
+---
+
+## 5. Focus score (TypeScript, `src/lib/score.ts`)
+
+Computed over the **focus phases** of a study session (breaks are ignored):
+
+```
+focus_s      = Σ focus phase duration − paused time
+learning_s   = Σ event time in focus phases with category = learning
+               (idle is not learning)
+
+L  (Learning share)  = 100 · learning_s / focus_s
+S  (Switch rate)     = max(0, 100 − 100 · switches_per_hour / 60)
+       switch = foreground app/domain changes and the new one stays ≥ 5 s
+       switches_per_hour = switches / (focus_s / 3600)
+B  (Blocks)          = max(0, 100 − 10 · returned − 25 · overrode)
+
+score = (wL·L + wS·S + wB·B) / (wL + wS + wB)       default w = 60 / 25 / 15
+day score = duration-weighted mean of that day's session scores
+```
+
+All constants (60/h, 10, 25, 5 s, weights) live in Settings. The UI shows L, S and B with their raw inputs ("41 min of 50 Learning → 82"). The README documents the formula.
+
+**Tests (Vitest):** empty session, all-Learning, all-idle, pauses excluded, switch debounce (4 s blip = not a switch), switch-rate clamp, block penalties and clamp, custom weights, day aggregation, day boundary at 04:00.
+**Tests (cargo):** wildcard matching, most-specific-wins, case-insensitivity, unknown → Neutral, allowed flag, `local-pdf`/`chrome://` handling.
+
+---
+
+## 5b. Insights engine (TypeScript, `src/lib/insights/`)
+
+Goal: after each session, and on the dashboard, tell you **why** a session went well or badly and **what to try next**, using every piece of data the app records: events (app, domain, title, category, idle), phases (lengths, pauses, waiting gaps, ratings, time of day), block events, task labels, and your own history.
+
+Everything is computed locally with plain, deterministic rules. No AI and no cloud. Each insight is a pure function `(data, baseline) → Insight | null` with its own Vitest tests. It returns `null` when there isn't enough data, so you never see an insight built on 2 data points.
+
+Every insight card shows: **headline** → **evidence** (the exact numbers) → a small chart → **sample size**. Some also get a one-line suggestion. Cards are ranked by how far the value deviates from your personal baseline (median of your last 14 days), so the most unusual or important ones come first.
+
+### Per session (shown in the Session Report)
+| Insight | Example output | Data used |
+|---|---|---|
+| **Focus curve** | "Learning share drops from 92 % to 61 % after minute 20 of a focus block" | events binned per 5 min of block |
+| **Time to first drift** | "First non-Learning activity after 11 min (your median: 17)" | events, block events |
+| **Distraction triggers** | "4 of 6 block attempts happened right after you left Anki" | the event before each distraction / block |
+| **Recovery time** | "After a distraction you needed 3.5 min on average to get back to ≥ 2 min of Learning" | event sequence |
+| **Deep-work stretches** | "3 stretches ≥ 15 min, longest 34 min in VS Code" | Learning runs |
+| **Where Learning time went** | "VS Code 42 min · LeetCode 18 · Notion 9" (split by task label) | events × category |
+| **Break discipline** | "Breaks ran 6 min over on average, mostly YouTube" | waiting phases + break events |
+| **Self-rating vs measured** | "You rated block 3 a 4/5, but measured Learning was 55 %" | ratings vs L per block |
+| **Idle / pauses** | "7 min idle in focus, mostly in block 4" | idle events, paused_ms |
+| **Fatigue** | "Blocks 1–3 average 88, block 4+ average 64" | score per block index |
+| **vs your baseline** | "Better than 78 % of your last 30 sessions" | history |
+
+### Across sessions (Dashboard → Insights tab; needs ≥ 5 sessions)
+| Insight | Example |
+|---|---|
+| **Best time of day** | "Sessions started 08–11 score 84, after 20:00 score 61" |
+| **Best focus length** | "50/10 sessions score 9 points higher than 25/5" |
+| **Best weekday** | |
+| **Ideal session length** | "Your score drops after ~3 h / 4 blocks; consider ending earlier" |
+| **Recurring triggers & time sinks** | top 5 over 30 days, with trend arrows |
+| **Task comparison** | "LeetCode sessions score 85, Analysis II sessions 62" |
+| **Override trend** | overrides per focus hour, this week vs last |
+| **Rating calibration** | whether your self-ratings over- or underestimate the measured score |
+| **Weekly summary** | focus time, score, best/worst day vs previous week |
+| **Streaks & personal bests** | days in a row with ≥ 1 session, longest deep-work stretch ever |
+
+All thresholds (bin size, minimum sample sizes, baseline window) are constants in one `config.ts` file.
+
+---
+
+## 6. Screens
+
+- **Start session** (main window): focus/break minutes (presets 25/5, 50/10, 90/15, custom), optional task label → Start. The main window then hides to the tray.
+- **Mini window:** countdown, phase colour, task label, pause/resume, skip-break, **End session**. Rating prompt after each focus block.
+- **Overlay:** "This is a distraction. Back to work?", showing the app name. [Back to work] minimises it. [Override] is greyed out with a 10 s countdown, then lasts 5 min.
+- **Session Report** (opens after you end a session): score + L/S/B breakdown, focus time, number of focus blocks, category timeline, top apps/sites, block attempts (returned vs overrode, worst offenders), switches/h, longest Learning stretch, average self-rating, and the **per-session insight cards** (§5b) at the top. Any unclassified app/site has **[Learning] [Neutral] [Distraction]** buttons for one-click classification.
+- **Today:** the same widgets, aggregated over all of today's sessions, with session bands on the timeline.
+- **History:** 7 / 30 days, trend charts for focus time, score and focus blocks (Recharts). A list of past sessions, each opening its Session Report.
+- **Insights:** the cross-session insight cards (§5b), with a 7 / 30 / all-time switch.
+- **Rules:** table (pattern, kind, category, allowed-in-focus toggle), add/edit/delete, search.
+- **Settings:** durations, idle threshold, day boundary, store titles, score weights and constants, hotkey, sound on/off, start with Windows, extension token (copy / regenerate), CSV export.
+
+---
+
+## 7. Milestones
+
+Each one ends with: run it → verify → `git commit` → I tell you what to test manually.
+
+| # | Milestone | Done when |
+|---|---|---|
+| 1 | **Scaffold:** Tauri v2 + React + TS + Tailwind + Vitest, rusqlite with migrations, tray icon with menu (Open / Quit), git init | `npm run tauri dev` opens a window, the DB file exists with the tables, the tray menu works |
+| 2 | **Timer + mini window:** Rust state machine, start screen, mini window (drag, position remembered), notifications + sound, global hotkey, self-rating, phases written to DB, stub Session Report | A full focus → break → focus → End cycle works with 1-min durations; rows are in `phases` |
+| 3 | **Tracker:** foreground process/title every 2 s, idle + fullscreen detection, event merging, titles setting; runs only during sessions | Switching between VS Code / Explorer / idle during a session produces correct merged rows |
+| 4 | **Server + extension (tracking only):** axum server + token, MV3 extension with options page (token), tab reporting incl. audible, grey badge when offline | Chrome browsing during a session shows domains in `events` instead of Chrome window titles |
+| 5 | **Rules + settings UI:** classifier (+ cargo tests), seed rules, rules CRUD page, settings page, reclassify updates past events | Changing a rule changes the category of new and existing events |
+| 6 | **Blocking:** app overlay (multi-monitor aware), extension block page, override timer, `block_events` logging | During focus, a blocked app → overlay, blocked site → block page; breaks never block; overrides expire after 5 min |
+| 7 | **Dashboard + score:** `score.ts` / `aggregate.ts` with Vitest tests, full Session Report, Today, History, one-click classify | Tests pass; numbers in the report match a hand-checked session |
+| 8 | **Insights engine:** per-session cards in the report + cross-session Insights tab, each with Vitest tests on hand-made fixtures, plus a dev-only "generate fake history" button so the cross-session cards can be checked before you have weeks of real data | Tests pass; each card shows on fixture data and is hidden when there isn't enough data |
+| 9 | **Polish:** start with Windows, tray "Start focus", CSV export (sessions / phases / events / blocks for a date range), `.msi` via WiX, README (setup, extension load-unpacked, score formula) | The `.msi` installs on your PC and the app works after a reboot |
+
+---
+
+## 8. Open questions
+
+1. **Optional local AI summary?** On top of the rule-based cards, a short written summary could be produced by a model that runs entirely on your PC (Ollama), so nothing leaves the machine. It needs a ~5 GB download and a decent GPU/CPU. *My suggestion: leave it out for now, and add it as a 10th milestone later if you want it.*
+2. **"Always allow" on the overlay?** Should the overlay and block page get a third button, **[Always allow]** (also behind the 10 s countdown), that flips the rule's toggle permanently? Or should unblocking happen only in the Rules page, which takes more effort and is harder to do impulsively? *My suggestion: Rules page only.*
+3. **Breaks in the report:** should break time be shown in the report at all (what you did during breaks), or only focus phases? *My suggestion: show it in the timeline, exclude it from every number.*
+4. **Pausing:** is there a maximum pause length, or can a pause last forever? *My suggestion: no limit, but paused time is excluded from focus time and shown in the report.*
+5. **Skip break:** the plan includes a "skip break" button that jumps straight to the next focus block. Keep it?
+6. **Unsigned `.msi`:** Windows SmartScreen will warn when you install it ("unknown publisher"). That's fine for a personal app, just so you know.
