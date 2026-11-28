@@ -126,11 +126,11 @@ export default function MainApp() {
   );
 }
 
-/** The app's mark: the same drawing as the app icon (accent or mono). */
+/** The app's mark: the app icon drawn at 2x so the 3D detail shows (accent or mono). */
 function Logo() {
   const accent = useAccent();
   const style = useIconStyle();
-  return <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(styledIconSvg(22, style, accent))}`} width={22} height={22} alt="" />;
+  return <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(styledIconSvg(44, style, accent))}`} width={22} height={22} alt="" />;
 }
 
 function Sidebar(props: {
