@@ -83,7 +83,11 @@ export function useOAuthCallback(onNotion: (token: string) => void) {
         // Only a token from a Notion sign-in started here goes to Notion. (Not
         // app_metadata.provider: that's how the account was first created, so after
         // a Google sign-in it could still say "notion" and leak the Google token.)
-        if (provider === "notion" && session?.provider_token) onNotion(session.provider_token);
+        // Belt and braces: the account must also have a Notion identity. (A Google
+        // code arriving after you clicked Notion can't get here anyway: starting the
+        // Notion sign-in replaced the PKCE verifier that code needs.)
+        const hasNotion = session?.user.identities?.some((i) => i.provider === "notion");
+        if (provider === "notion" && hasNotion && session?.provider_token) onNotion(session.provider_token);
       } catch (err) {
         console.error("sign-in failed", err);
       }
