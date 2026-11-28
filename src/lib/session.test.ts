@@ -55,7 +55,13 @@ describe("formatDuration", () => {
 });
 
 describe("timeByApp", () => {
-  const ev = (app: string, start: number, end: number, domain: string | null = null): EventRow => ({
+  const ev = (
+    app: string,
+    start: number,
+    end: number,
+    domain: string | null = null,
+    category: EventRow["category"] = "neutral",
+  ): EventRow => ({
     id: nextId++,
     phase_id: 1,
     started_at: start,
@@ -63,21 +69,21 @@ describe("timeByApp", () => {
     app,
     title: null,
     domain,
-    category: "neutral",
+    category,
   });
 
   it("sums per app, longest first, and groups browser time by domain", () => {
     expect(
       timeByApp([
-        ev("Code.exe", 0, 10 * MIN),
-        ev("chrome.exe", 10 * MIN, 12 * MIN, "moodle.ethz.ch"),
-        ev("Code.exe", 12 * MIN, 20 * MIN),
-        ev("chrome.exe", 20 * MIN, 21 * MIN, "youtube.com"),
+        ev("Code.exe", 0, 10 * MIN, null, "learning"),
+        ev("chrome.exe", 10 * MIN, 12 * MIN, "moodle.ethz.ch", "learning"),
+        ev("Code.exe", 12 * MIN, 20 * MIN, null, "learning"),
+        ev("chrome.exe", 20 * MIN, 21 * MIN, "youtube.com", "distraction"),
       ]),
     ).toEqual([
-      { app: "Code.exe", ms: 18 * MIN },
-      { app: "moodle.ethz.ch", ms: 2 * MIN },
-      { app: "youtube.com", ms: 1 * MIN },
+      { app: "Code.exe", ms: 18 * MIN, category: "learning" },
+      { app: "moodle.ethz.ch", ms: 2 * MIN, category: "learning" },
+      { app: "youtube.com", ms: 1 * MIN, category: "distraction" },
     ]);
   });
 });

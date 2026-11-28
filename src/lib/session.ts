@@ -77,14 +77,19 @@ export function formatDuration(ms: number): string {
   return h > 0 ? `${h} h ${m} min` : `${m} min`;
 }
 
-export type AppTime = { app: string; ms: number };
+export type AppTime = { app: string; ms: number; category: Category };
 
-/** Total time per app (or domain, once the extension reports one), longest first. */
+/**
+ * Total time per app (or domain, once the extension reports one), longest first.
+ * `category` is the one of the most recent event for that app.
+ */
 export function timeByApp(events: EventRow[]): AppTime[] {
-  const totals = new Map<string, number>();
+  const totals = new Map<string, AppTime>();
   for (const e of events) {
     const key = e.domain ?? e.app;
-    totals.set(key, (totals.get(key) ?? 0) + Math.max(0, e.ended_at - e.started_at));
+    const ms = Math.max(0, e.ended_at - e.started_at);
+    const prev = totals.get(key);
+    totals.set(key, { app: key, ms: (prev?.ms ?? 0) + ms, category: e.category });
   }
-  return [...totals].map(([app, ms]) => ({ app, ms })).sort((a, b) => b.ms - a.ms);
+  return [...totals.values()].sort((a, b) => b.ms - a.ms);
 }

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { beep } from "./lib/beep";
+import { getSetting } from "./lib/settings";
 import { displaySeconds, formatClock, timer, useNow, useTimerState } from "./lib/timer";
 
 const RATING_TIMEOUT_MS = 60_000;
@@ -11,7 +12,9 @@ export default function MiniApp() {
   const now = useNow();
 
   useEffect(() => {
-    const unlisten = listen("phase-changed", () => beep());
+    const unlisten = listen("phase-changed", async () => {
+      if ((await getSetting<boolean>("sound")) !== false) beep();
+    });
     return () => {
       unlisten.then((f) => f());
     };

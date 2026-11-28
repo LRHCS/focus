@@ -1,3 +1,4 @@
+mod classify;
 mod db;
 mod server;
 mod timer;
@@ -12,7 +13,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use timer::{Timer, Transition};
@@ -24,8 +25,9 @@ use timer::{Timer, Transition};
 const BROWSER_ARGS: &str =
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 
-/// No keyboard/mouse input for this long = idle (PLAN.md §1).
-const IDLE_AFTER_MS: i64 = 2 * 60_000;
+/// Defaults for settings that haven't been changed yet.
+const DEFAULT_IDLE_MIN: i64 = 2; // no keyboard/mouse input for this long = idle
+const DEFAULT_HOTKEY: &str = "Ctrl+Alt+F";
 const TRACK_EVERY: Duration = Duration::from_secs(2);
 /// The extension reports on every tab change plus every 30 s; older reports are
 /// treated as "extension not connected".
@@ -36,10 +38,13 @@ const MINI_H: f64 = 160.0;
 
 /// Shared app state. Tauri keeps one instance and hands it to commands.
 /// `Mutex` makes sure only one thread uses each part at a time.
-/// Lock order is always timer → db → browser, so two threads can never wait on each other.
+/// Lock order is always timer → db → browser → rules, so two threads can never
+/// wait on each other.
 struct AppState {
     db: Mutex<Connection>,
     timer: Mutex<Timer>,
+    /// Copy of the rules table, so the tracker doesn't re-read it every 2 s.
+    rules: Mutex<Vec<classify::Rule>>,
     /// Latest report from the Chrome extension (None until it connects).
     browser: Mutex<Option<server::BrowserTab>>,
     /// Set if the extension server couldn't start (e.g. port already in use).
@@ -48,6 +53,24 @@ struct AppState {
 
 fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+/// Turn any error into the String that commands return to JS.
+fn to_err(e: impl ToString) -> String {
+    e.to_string()
+}
+
+/// A bool setting. Not set → `default`; unreadable → `fail_value`.
+fn setting_bool(conn: &Connection, key: &str, default: bool, fail_value: bool) -> bool {
+    match db::get_setting(conn, key) {
+        Ok(None) => default,
+        Ok(Some(v)) => v.as_bool().unwrap_or(fail_value),
+        Err(_) => fail_value,
+    }
+}
+
+fn setting_i64(conn: &Connection, key: &str, default: i64) -> i64 {
+    db::get_setting(conn, key).ok().flatten().and_then(|v| v.as_i64()).unwrap_or(default)
 }
 
 /// Send the current timer state to every window ("timer-state" event).
@@ -179,28 +202,26 @@ fn spawn_tracker(app: AppHandle) {
                 .filter(|t| now - t.received_at <= BROWSER_FRESH_MS)
                 .map(|t| t.report.clone());
             let audible = tab.as_ref().is_some_and(|t| t.audible);
+            let idle_after_ms = setting_i64(&conn, "idle_minutes", DEFAULT_IDLE_MIN) * 60_000;
             // Fullscreen or a tab playing sound (e.g. a lecture video) is never idle.
-            let (sample, began_at) = if idle_ms >= IDLE_AFTER_MS && !fg.fullscreen && !audible {
+            let (sample, began_at) = if idle_ms >= idle_after_ms && !fg.fullscreen && !audible {
                 (tracker::Sample::idle(), now - idle_ms)
             } else {
                 // Not set yet → store titles (your chosen default). But if the
                 // setting can't be read, fail closed and don't store them.
-                let store_titles = match db::get_setting(&conn, "store_titles") {
-                    Ok(None) => true,
-                    Ok(Some(v)) => v.as_bool().unwrap_or(false),
-                    Err(_) => false,
-                };
+                let store_titles = setting_bool(&conn, "store_titles", true, false);
                 // In Chrome, use the extension's domain + tab title instead of the
                 // window title. Without a fresh report, fall back to the window title.
                 let (domain, title) = match tab {
                     Some(t) if fg.app.eq_ignore_ascii_case("chrome.exe") => (t.domain, t.title),
                     _ => (None, fg.title),
                 };
+                let category = classify::classify(&state.rules.lock().unwrap(), &fg.app, domain.as_deref()).category;
                 let sample = tracker::Sample {
                     app: fg.app,
                     title: if store_titles { Some(title) } else { None },
                     domain,
-                    category: "neutral".into(), // milestone 5: from the rules
+                    category: category.as_str().into(),
                 };
                 (sample, now)
             };
@@ -283,26 +304,130 @@ fn end_session_now(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Settings the UI may read and write, with the JSON type each must have.
+/// Settings the UI may read and write, with the values each accepts.
 /// Anything else is rejected, so the UI can't store arbitrary data.
+/// `value: None` = just checking the key (for reading).
 fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), String> {
-    let valid_type = match key {
-        "store_titles" => value.is_none_or(|v| v.is_boolean()),
+    let int_in = |lo: i64, hi: i64| value.is_none_or(|v| v.as_i64().is_some_and(|n| (lo..=hi).contains(&n)));
+    let valid = match key {
+        "store_titles" | "sound" => value.is_none_or(|v| v.is_boolean()),
+        "idle_minutes" => int_in(1, 30),
+        "default_focus_min" => int_in(1, 180),
+        "default_break_min" => int_in(1, 60),
+        "hotkey" => value.is_none_or(|v| v.as_str().is_some_and(|s| s.parse::<Shortcut>().is_ok())),
         _ => return Err(format!("unknown setting: {key}")),
     };
-    if valid_type { Ok(()) } else { Err(format!("wrong value type for setting {key}")) }
+    if valid { Ok(()) } else { Err(format!("invalid value for setting {key}")) }
+}
+
+/// Make `hotkey` (e.g. "Ctrl+Alt+F") the one global shortcut. If Windows refuses
+/// it (another app has it), the previous one stays active.
+fn apply_hotkey(app: &AppHandle, hotkey: &str, previous: Option<&str>) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let gs = app.global_shortcut();
+    let new: Shortcut = hotkey.parse().map_err(to_err)?;
+    let _ = gs.unregister_all();
+    if let Err(e) = gs.register(new) {
+        if let Some(Ok(old)) = previous.map(|p| p.parse::<Shortcut>()) {
+            let _ = gs.register(old);
+        }
+        return Err(format!("Couldn't register {hotkey}: {e}. Another app may already use it."));
+    }
+    Ok(())
 }
 
 #[tauri::command]
 fn get_setting(state: State<AppState>, key: String) -> Result<Option<serde_json::Value>, String> {
     check_setting(&key, None)?;
-    db::get_setting(&state.db.lock().unwrap(), &key).map_err(|e| e.to_string())
+    db::get_setting(&state.db.lock().unwrap(), &key).map_err(to_err)
 }
 
 #[tauri::command]
-fn set_setting(state: State<AppState>, key: String, value: serde_json::Value) -> Result<(), String> {
+fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
     check_setting(&key, Some(&value))?;
-    db::set_setting(&state.db.lock().unwrap(), &key, &value).map_err(|e| e.to_string())
+    let state = app.state::<AppState>();
+    let conn = state.db.lock().unwrap();
+    if key == "hotkey" {
+        let previous = db::get_setting(&conn, "hotkey").ok().flatten();
+        let previous = previous.as_ref().and_then(|v| v.as_str()).unwrap_or(DEFAULT_HOTKEY);
+        apply_hotkey(&app, value.as_str().unwrap_or_default(), Some(previous))?;
+    }
+    db::set_setting(&conn, &key, &value).map_err(to_err)
+}
+
+// ---------- rules ----------
+
+/// Reload the rule cache and re-categorise past events after any rule change.
+fn rules_changed(state: &AppState) -> Result<(), String> {
+    let mut conn = state.db.lock().unwrap();
+    let rules = db::list_rules(&conn).map_err(to_err)?;
+    db::reclassify_events(&mut conn, &rules).map_err(to_err)?;
+    *state.rules.lock().unwrap() = rules;
+    Ok(())
+}
+
+/// Trimmed, lowercase, no spaces, sensible length.
+fn clean_pattern(pattern: &str) -> Result<String, String> {
+    let p = pattern.trim().to_lowercase();
+    if p.is_empty() || p.len() > 253 || p.contains(char::is_whitespace) {
+        return Err("A pattern can't be empty or contain spaces.".into());
+    }
+    Ok(p)
+}
+
+#[tauri::command]
+fn list_rules(state: State<AppState>) -> Vec<classify::Rule> {
+    state.rules.lock().unwrap().clone()
+}
+
+/// Create (id = None) or edit a rule.
+#[tauri::command]
+fn save_rule(
+    state: State<AppState>,
+    id: Option<i64>,
+    kind: classify::RuleKind,
+    pattern: String,
+    category: classify::Category,
+    allowed_in_focus: bool,
+) -> Result<(), String> {
+    let pattern = clean_pattern(&pattern)?;
+    {
+        let conn = state.db.lock().unwrap();
+        let result = match id {
+            Some(id) => db::update_rule(&conn, id, &pattern, category, allowed_in_focus),
+            None => db::upsert_rule(&conn, kind, &pattern, category, allowed_in_focus, now_ms()),
+        };
+        // UNIQUE(kind, pattern) fails when an edit renames a rule onto an existing one.
+        result.map_err(|_| format!("A rule for \"{pattern}\" already exists."))?;
+    } // `conn` is unlocked here, before rules_changed locks it again
+    rules_changed(&state)
+}
+
+#[tauri::command]
+fn delete_rule(state: State<AppState>, id: i64) -> Result<(), String> {
+    db::delete_rule(&state.db.lock().unwrap(), id).map_err(to_err)?;
+    rules_changed(&state)
+}
+
+/// One-click classify from the report / rules page. Learning is allowed during
+/// focus, everything else isn't (you can change that on the Rules page).
+#[tauri::command]
+fn classify_target(
+    state: State<AppState>,
+    kind: classify::RuleKind,
+    pattern: String,
+    category: classify::Category,
+) -> Result<(), String> {
+    let pattern = clean_pattern(&pattern)?;
+    let allowed = category == classify::Category::Learning;
+    db::upsert_rule(&state.db.lock().unwrap(), kind, &pattern, category, allowed, now_ms()).map_err(to_err)?;
+    rules_changed(&state)
+}
+
+#[tauri::command]
+fn list_unclassified(state: State<AppState>, session_id: Option<i64>) -> Result<Vec<db::Unclassified>, String> {
+    let conn = state.db.lock().unwrap();
+    db::unclassified(&conn, &state.rules.lock().unwrap(), session_id).map_err(to_err)
 }
 
 #[derive(serde::Serialize)]
@@ -337,8 +462,6 @@ fn get_session(state: State<AppState>, id: i64) -> Result<db::SessionDetail, Str
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let hotkey = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF);
-
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         // Only remember the mini window's position; the main window opens normally.
@@ -350,8 +473,9 @@ pub fn run() {
         )
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(move |app, shortcut, event| {
-                    if event.state() == ShortcutState::Pressed && shortcut == &hotkey {
+                // Only one shortcut is ever registered (the hotkey setting).
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
                         toggle_mini(app);
                     }
                 })
@@ -362,19 +486,26 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let path = dir.join("focus.db");
-            let conn = db::open(&path)?;
+            let mut conn = db::open(&path)?;
             db::close_dangling(&conn)?; // sessions left open by a crash
+            let rules = db::list_rules(&conn)?;
+            // Keeps old events in line with the rules (e.g. events recorded before
+            // rules existed). Cheap: one UPDATE per distinct app/site.
+            db::reclassify_events(&mut conn, &rules)?;
+            let hotkey = db::get_setting(&conn, "hotkey")?
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_else(|| DEFAULT_HOTKEY.into());
             app.manage(AppState {
                 db: Mutex::new(conn),
                 timer: Mutex::new(Timer::default()),
+                rules: Mutex::new(rules),
                 browser: Mutex::new(None),
                 server_error: Mutex::new(None),
             });
 
             // A taken hotkey (another app uses it) shouldn't stop the app from starting.
-            use tauri_plugin_global_shortcut::GlobalShortcutExt;
-            if let Err(e) = app.global_shortcut().register(hotkey) {
-                eprintln!("could not register Ctrl+Alt+F: {e}");
+            if let Err(e) = apply_hotkey(app.handle(), &hotkey, None) {
+                eprintln!("{e}");
             }
 
             // Tray icon: left click opens the dashboard, right click shows the menu.
@@ -434,6 +565,11 @@ pub fn run() {
             set_setting,
             get_extension_info,
             regenerate_extension_token,
+            list_rules,
+            save_rule,
+            delete_rule,
+            classify_target,
+            list_unclassified,
             get_session
         ])
         .run(tauri::generate_context!())
@@ -442,7 +578,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::check_setting;
+    use super::{check_setting, clean_pattern};
     use serde_json::json;
 
     #[test]
@@ -451,5 +587,24 @@ mod tests {
         assert!(check_setting("store_titles", None).is_ok());
         assert!(check_setting("store_titles", Some(&json!("yes"))).is_err());
         assert!(check_setting("anything_else", Some(&json!(true))).is_err());
+        assert!(check_setting("idle_minutes", Some(&json!(5))).is_ok());
+        assert!(check_setting("idle_minutes", Some(&json!(0))).is_err());
+        assert!(check_setting("idle_minutes", Some(&json!(2.5))).is_err());
+        assert!(check_setting("default_focus_min", Some(&json!(181))).is_err());
+    }
+
+    #[test]
+    fn hotkey_setting_must_parse() {
+        assert!(check_setting("hotkey", Some(&json!("Ctrl+Alt+F"))).is_ok());
+        assert!(check_setting("hotkey", Some(&json!("Ctrl+Shift+KeyP"))).is_ok());
+        assert!(check_setting("hotkey", Some(&json!("Banana+Q"))).is_err());
+        assert!(check_setting("hotkey", Some(&json!(""))).is_err());
+    }
+
+    #[test]
+    fn patterns_are_cleaned() {
+        assert_eq!(clean_pattern("  YouTube.com ").unwrap(), "youtube.com");
+        assert!(clean_pattern("   ").is_err());
+        assert!(clean_pattern("you tube.com").is_err());
     }
 }

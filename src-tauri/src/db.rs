@@ -76,6 +76,81 @@ const MIGRATIONS: &[&str] = &[
         value TEXT NOT NULL  -- JSON
     );
     "#,
+    // 2: default rules (PLAN.md §4). Runs once, so rules you delete stay deleted.
+    //    Plain domains also cover subdomains (`ethz.ch` → `moodle-app2.let.ethz.ch`).
+    //    System rules keep the Windows shell, Chrome itself (sites are handled by
+    //    the extension) and this app from ever being blocked.
+    r#"
+    INSERT OR IGNORE INTO rules (kind, pattern, category, allowed_in_focus, is_system, created_at) VALUES
+    ('app', 'notion.exe', 'learning', 1, 0, 0),
+    ('app', 'anki.exe', 'learning', 1, 0, 0),
+    ('app', 'code.exe', 'learning', 1, 0, 0),
+    ('app', 'cursor.exe', 'learning', 1, 0, 0),
+    ('app', 'devenv.exe', 'learning', 1, 0, 0),
+    ('app', 'pycharm64.exe', 'learning', 1, 0, 0),
+    ('app', 'idea64.exe', 'learning', 1, 0, 0),
+    ('app', 'clion64.exe', 'learning', 1, 0, 0),
+    ('app', 'webstorm64.exe', 'learning', 1, 0, 0),
+    ('app', 'datagrip64.exe', 'learning', 1, 0, 0),
+    ('app', 'windowsterminal.exe', 'learning', 1, 0, 0),
+    ('app', 'powershell.exe', 'learning', 1, 0, 0),
+    ('app', 'pwsh.exe', 'learning', 1, 0, 0),
+    ('app', 'cmd.exe', 'learning', 1, 0, 0),
+    ('app', 'git-bash.exe', 'learning', 1, 0, 0),
+    ('app', 'python.exe', 'learning', 1, 0, 0),
+    ('app', 'node.exe', 'learning', 1, 0, 0),
+    ('app', 'jupyter-lab.exe', 'learning', 1, 0, 0),
+    ('app', 'claude.exe', 'learning', 1, 0, 0),
+    ('domain', 'ethz.ch', 'learning', 1, 0, 0),
+    ('domain', 'local-pdf', 'learning', 1, 0, 0),
+    ('domain', 'localhost', 'learning', 1, 0, 0),
+    ('domain', '127.0.0.1', 'learning', 1, 0, 0),
+    ('domain', 'notion.so', 'learning', 1, 0, 0),
+    ('domain', 'notion.site', 'learning', 1, 0, 0),
+    ('domain', 'claude.ai', 'learning', 1, 0, 0),
+    ('domain', 'leetcode.com', 'learning', 1, 0, 0),
+    ('domain', 'ankiweb.net', 'learning', 1, 0, 0),
+    ('domain', 'stackoverflow.com', 'learning', 1, 0, 0),
+    ('domain', 'stackexchange.com', 'learning', 1, 0, 0),
+    ('domain', 'github.com', 'learning', 1, 0, 0),
+    ('domain', 'docs.python.org', 'learning', 1, 0, 0),
+    ('domain', 'developer.mozilla.org', 'learning', 1, 0, 0),
+    ('domain', 'readthedocs.io', 'learning', 1, 0, 0),
+    ('domain', 'docs.rs', 'learning', 1, 0, 0),
+    ('domain', 'react.dev', 'learning', 1, 0, 0),
+    ('domain', 'nextjs.org', 'learning', 1, 0, 0),
+    ('domain', 'tailwindcss.com', 'learning', 1, 0, 0),
+    ('domain', 'typescriptlang.org', 'learning', 1, 0, 0),
+    ('domain', 'wikipedia.org', 'learning', 1, 0, 0),
+    ('app', 'steam.exe', 'distraction', 0, 0, 0),
+    ('app', 'discord.exe', 'distraction', 0, 0, 0),
+    ('app', 'spotify.exe', 'distraction', 0, 0, 0),
+    ('domain', 'youtube.com', 'distraction', 0, 0, 0),
+    ('domain', 'instagram.com', 'distraction', 0, 0, 0),
+    ('domain', 'reddit.com', 'distraction', 0, 0, 0),
+    ('domain', 'netflix.com', 'distraction', 0, 0, 0),
+    ('domain', 'twitch.tv', 'distraction', 0, 0, 0),
+    ('domain', 'x.com', 'distraction', 0, 0, 0),
+    ('domain', 'tiktok.com', 'distraction', 0, 0, 0),
+    ('domain', '9gag.com', 'distraction', 0, 0, 0),
+    ('app', 'whatsapp.exe', 'neutral', 0, 0, 0),
+    ('app', 'telegram.exe', 'neutral', 0, 0, 0),
+    ('domain', 'chatgpt.com', 'neutral', 0, 0, 0),
+    ('domain', 'mail.google.com', 'neutral', 0, 0, 0),
+    ('domain', 'outlook.live.com', 'neutral', 0, 0, 0),
+    ('app', 'explorer.exe', 'neutral', 1, 1, 0),
+    ('app', 'focus.exe', 'neutral', 1, 1, 0),
+    ('app', 'chrome.exe', 'neutral', 1, 1, 0),
+    ('app', 'shellexperiencehost.exe', 'neutral', 1, 1, 0),
+    ('app', 'startmenuexperiencehost.exe', 'neutral', 1, 1, 0),
+    ('app', 'searchhost.exe', 'neutral', 1, 1, 0),
+    ('app', 'lockapp.exe', 'neutral', 1, 1, 0),
+    ('app', 'taskmgr.exe', 'neutral', 1, 1, 0),
+    ('app', 'systemsettings.exe', 'neutral', 1, 1, 0),
+    ('app', 'textinputhost.exe', 'neutral', 1, 1, 0),
+    ('app', 'applicationframehost.exe', 'neutral', 1, 1, 0),
+    ('domain', 'chrome', 'neutral', 1, 1, 0);
+    "#,
 ];
 
 /// Open (or create) the database at `path` and bring its schema up to date.
@@ -211,6 +286,129 @@ pub fn events_for_session(conn: &Connection, session_id: i64) -> rusqlite::Resul
     rows.collect()
 }
 
+// ---------- rules ----------
+
+use crate::classify::{self, Category, Rule, RuleKind};
+
+pub fn list_rules(conn: &Connection) -> rusqlite::Result<Vec<Rule>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, kind, pattern, category, allowed_in_focus, is_system FROM rules ORDER BY kind, pattern",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Rule {
+            id: r.get(0)?,
+            kind: if r.get::<_, String>(1)? == "app" { RuleKind::App } else { RuleKind::Domain },
+            pattern: r.get(2)?,
+            category: match r.get::<_, String>(3)?.as_str() {
+                "learning" => Category::Learning,
+                "distraction" => Category::Distraction,
+                _ => Category::Neutral,
+            },
+            allowed_in_focus: r.get(4)?,
+            is_system: r.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Add a rule, or update the existing one with the same kind + pattern.
+pub fn upsert_rule(
+    conn: &Connection,
+    kind: RuleKind,
+    pattern: &str,
+    category: Category,
+    allowed_in_focus: bool,
+    now: i64,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO rules (kind, pattern, category, allowed_in_focus, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(kind, pattern) DO UPDATE SET category = excluded.category,
+                                                  allowed_in_focus = excluded.allowed_in_focus",
+        params![kind.as_str(), pattern, category.as_str(), allowed_in_focus, now],
+    )?;
+    Ok(())
+}
+
+pub fn update_rule(
+    conn: &Connection,
+    id: i64,
+    pattern: &str,
+    category: Category,
+    allowed_in_focus: bool,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE rules SET pattern = ?2, category = ?3, allowed_in_focus = ?4 WHERE id = ?1",
+        params![id, pattern, category.as_str(), allowed_in_focus],
+    )?;
+    Ok(())
+}
+
+pub fn delete_rule(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM rules WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Re-run the rules over every recorded event, so a rule change also fixes the
+/// past. Works per distinct (app, domain) pair, which is a small number.
+pub fn reclassify_events(conn: &mut Connection, rules: &[Rule]) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    let pairs: Vec<(String, Option<String>)> = {
+        let mut stmt = tx.prepare("SELECT DISTINCT app, domain FROM events WHERE category != 'idle'")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (app, domain) in pairs {
+        let v = classify::classify(rules, &app, domain.as_deref());
+        tx.execute(
+            "UPDATE events SET category = ?1 WHERE category != 'idle' AND app = ?2 AND domain IS ?3",
+            params![v.category.as_str(), app, domain],
+        )?;
+    }
+    tx.commit()
+}
+
+#[derive(Serialize)]
+pub struct Unclassified {
+    pub kind: RuleKind,
+    pub pattern: String,
+    pub ms: i64,
+}
+
+/// Apps / sites seen in events that no rule matches, most time first.
+/// `session_id` limits it to one session (for the report).
+pub fn unclassified(
+    conn: &Connection,
+    rules: &[Rule],
+    session_id: Option<i64>,
+) -> rusqlite::Result<Vec<Unclassified>> {
+    let mut stmt = conn.prepare(
+        "SELECT app, domain, SUM(ended_at - started_at) FROM events
+         WHERE category != 'idle' AND (?1 IS NULL OR session_id = ?1)
+         GROUP BY app, domain",
+    )?;
+    let rows = stmt.query_map([session_id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?))
+    })?;
+    let mut out: Vec<Unclassified> = Vec::new();
+    for row in rows {
+        let (app, domain, ms) = row?;
+        if classify::classify(rules, &app, domain.as_deref()).rule_id.is_some() {
+            continue;
+        }
+        let (kind, pattern) = match domain {
+            Some(d) => (RuleKind::Domain, d),
+            None => (RuleKind::App, app.to_lowercase()),
+        };
+        // The same target can appear in several rows (e.g. different case); add them up.
+        match out.iter_mut().find(|u| u.kind == kind && u.pattern == pattern) {
+            Some(u) => u.ms += ms,
+            None => out.push(Unclassified { kind, pattern, ms }),
+        }
+    }
+    out.sort_by(|a, b| b.ms.cmp(&a.ms));
+    Ok(out)
+}
+
 // ---------- settings (key → JSON value) ----------
 
 pub fn get_setting(conn: &Connection, key: &str) -> rusqlite::Result<Option<serde_json::Value>> {
@@ -344,6 +542,61 @@ mod tests {
         let d = get_session(&conn, s).unwrap();
         assert_eq!(d.phases[0].ended_at, Some(2_000));
         assert_eq!(d.session.ended_at, Some(2_000));
+    }
+
+    fn sample(app: &str, domain: Option<&str>, category: &str) -> crate::tracker::Sample {
+        crate::tracker::Sample {
+            app: app.into(),
+            title: None,
+            domain: domain.map(String::from),
+            category: category.into(),
+        }
+    }
+
+    #[test]
+    fn seed_rules_classify_the_defaults() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let rules = list_rules(&conn).unwrap();
+        let c = |app: &str, domain: Option<&str>| classify::classify(&rules, app, domain);
+        assert_eq!(c("Code.exe", None).category, Category::Learning);
+        assert_eq!(c("chrome.exe", Some("moodle-app2.let.ethz.ch")).category, Category::Learning);
+        assert_eq!(c("chrome.exe", Some("youtube.com")).category, Category::Distraction);
+        assert!(!c("chrome.exe", Some("youtube.com")).allowed_in_focus);
+        assert!(c("explorer.exe", None).allowed_in_focus, "Windows shell is never blocked");
+        assert!(c("chrome.exe", None).allowed_in_focus, "Chrome itself: sites are blocked by the extension");
+    }
+
+    #[test]
+    fn reclassify_updates_past_events_but_not_idle() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let s = insert_session(&conn, 0, 25, 5, None).unwrap();
+        let p = insert_phase(&conn, s, "focus", 0).unwrap();
+        insert_event(&conn, s, p, 0, 10, &sample("steam.exe", None, "neutral")).unwrap();
+        insert_event(&conn, s, p, 10, 20, &sample("(idle)", None, "idle")).unwrap();
+
+        let rules = list_rules(&conn).unwrap();
+        reclassify_events(&mut conn, &rules).unwrap();
+
+        let cats: Vec<String> = events_for_session(&conn, s).unwrap().into_iter().map(|e| e.category).collect();
+        assert_eq!(cats, ["distraction", "idle"]);
+    }
+
+    #[test]
+    fn unclassified_lists_unknown_targets_by_time() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let s = insert_session(&conn, 0, 25, 5, None).unwrap();
+        let p = insert_phase(&conn, s, "focus", 0).unwrap();
+        insert_event(&conn, s, p, 0, 100, &sample("Code.exe", None, "learning")).unwrap(); // known
+        insert_event(&conn, s, p, 100, 150, &sample("Zotero.exe", None, "neutral")).unwrap();
+        insert_event(&conn, s, p, 150, 230, &sample("chrome.exe", Some("overleaf.com"), "neutral")).unwrap();
+
+        let rules = list_rules(&conn).unwrap();
+        let u = unclassified(&conn, &rules, Some(s)).unwrap();
+        let got: Vec<(&str, i64)> = u.iter().map(|x| (x.pattern.as_str(), x.ms)).collect();
+        assert_eq!(got, [("overleaf.com", 80), ("zotero.exe", 50)]);
     }
 
     #[test]
