@@ -117,7 +117,8 @@ function Settings() {
         <span>
           Store window titles
           <span className="block text-slate-500">
-            Titles can contain file names, chat names or email subjects. Off = only the app name is saved.
+            Titles can contain file names, chat names or email subjects. Off = only the app name (and, in
+            Chrome, the site's domain) is saved.
           </span>
         </span>
       </label>
@@ -126,7 +127,7 @@ function Settings() {
   );
 }
 
-type ExtensionInfo = { token: string; port: number; last_report_at: number | null };
+type ExtensionInfo = { token: string; port: number; last_report_at: number | null; server_error: string | null };
 
 /** Token for the Chrome extension + whether it's currently reporting. */
 function ExtensionSettings() {
@@ -162,6 +163,7 @@ function ExtensionSettings() {
           ? `Connected · last report ${Math.round((now - info.last_report_at!) / 1000)} s ago`
           : "Not connected"}
       </p>
+      {info.server_error && <p className="mt-1 text-red-400">{info.server_error}</p>}
       <div className="mt-2 flex items-center gap-2">
         <code className="flex-1 truncate rounded bg-slate-800 px-2 py-1.5 font-mono text-xs">
           {shown ? info.token : "•".repeat(32)}

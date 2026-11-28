@@ -119,15 +119,20 @@ pub async fn run(app: AppHandle) {
     let router = Router::new()
         .route("/state", get(get_state))
         .route("/tab", post(post_tab))
-        .with_state(app);
+        .with_state(app.clone());
     match tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await {
         Ok(listener) => {
             if let Err(e) = axum::serve(listener, router).await {
                 eprintln!("extension server stopped: {e}");
             }
         }
-        // E.g. a second copy of the app is running. The app still works; Chrome just isn't tracked.
-        Err(e) => eprintln!("extension server: can't listen on 127.0.0.1:{PORT}: {e}"),
+        // E.g. a second copy of the app, or another program, uses the port. The app
+        // still works, but Chrome isn't tracked; Settings shows this error.
+        Err(e) => {
+            let msg = format!("Can't listen on 127.0.0.1:{PORT} ({e}). Another program may be using the port.");
+            eprintln!("extension server: {msg}");
+            *app.state::<AppState>().server_error.lock().unwrap() = Some(msg);
+        }
     }
 }
 

@@ -42,6 +42,8 @@ struct AppState {
     timer: Mutex<Timer>,
     /// Latest report from the Chrome extension (None until it connects).
     browser: Mutex<Option<server::BrowserTab>>,
+    /// Set if the extension server couldn't start (e.g. port already in use).
+    server_error: Mutex<Option<String>>,
 }
 
 fn now_ms() -> i64 {
@@ -309,13 +311,15 @@ struct ExtensionInfo {
     port: u16,
     /// When the extension last reported (Unix ms), None if never since app start.
     last_report_at: Option<i64>,
+    server_error: Option<String>,
 }
 
 #[tauri::command]
 fn get_extension_info(state: State<AppState>) -> Result<ExtensionInfo, String> {
     let token = server::token(&state.db.lock().unwrap()).map_err(|e| e.to_string())?;
     let last_report_at = state.browser.lock().unwrap().as_ref().map(|t| t.received_at);
-    Ok(ExtensionInfo { token, port: server::PORT, last_report_at })
+    let server_error = state.server_error.lock().unwrap().clone();
+    Ok(ExtensionInfo { token, port: server::PORT, last_report_at, server_error })
 }
 
 /// New token; the extension must be given the new one.
@@ -364,6 +368,7 @@ pub fn run() {
                 db: Mutex::new(conn),
                 timer: Mutex::new(Timer::default()),
                 browser: Mutex::new(None),
+                server_error: Mutex::new(None),
             });
 
             // A taken hotkey (another app uses it) shouldn't stop the app from starting.
