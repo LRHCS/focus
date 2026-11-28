@@ -226,6 +226,37 @@ Each one ends with: run it → verify → `git commit` → I tell you what to te
 | 7 | **Dashboard + score:** `score.ts` / `aggregate.ts` with Vitest tests, full Session Report, Today, History, one-click classify | Tests pass; numbers in the report match a hand-checked session |
 | 8 | **Insights engine:** per-session cards in the report + cross-session Insights tab, each with Vitest tests on hand-made fixtures, plus a dev-only "generate fake history" button so the cross-session cards can be checked before you have weeks of real data | Tests pass; each card shows on fixture data and is hidden when there isn't enough data |
 | 9 | **Polish:** start with Windows, tray "Start focus", CSV export (sessions / phases / events / blocks for a date range), `.msi` via WiX, README (setup, extension load-unpacked, score formula) | The `.msi` installs on your PC and the app works after a reboot |
+| 10 | **Notion tasks** (§9): connect, pick database + properties, due-task picker, task queue in the session, ✓ Done writes back to Notion, time per task in the report | A task marked done in the mini timer is done in Notion; the report shows minutes per task |
+
+---
+
+## 9. Notion task integration (milestone 10, after the core)
+
+Decided 2026-11-28: build it after M6–M9. This is the **one exception to "everything stays local"**: the app talks to `api.notion.com`, but only to read tasks (title, due date, done state) and to set the done state. Tracking data (apps, sites, events, scores) never leaves the PC.
+
+**Connection**
+- You create an *internal integration* at notion.so/my-integrations and paste its secret into Settings. Then you share the task database with the integration (Notion: ••• → Connections). OAuth isn't used: it needs a web server holding a client secret, which a local app can't keep secret.
+- The secret is stored in **Windows Credential Manager** (Rust `keyring` crate), not in `focus.db`. Only Rust calls Notion, so the secret never reaches the webview.
+- API version `2025-09-03`: a database can contain several *data sources*. The flow is to list the databases shared with the integration, then `GET /v1/databases/{id}` to find its data source(s), then query with `POST /v1/data_sources/{id}/query`. If a database has more than one data source, you pick one.
+
+**Setup (Settings → Notion)**
+- Pick the database (and data source if there are several).
+- Map the properties, auto-detected where possible and changeable:
+  - **Title**: the title property.
+  - **Due**: a Date property.
+  - **Done**: a Checkbox, *or* a Status/Select property plus which option means done (e.g. "Done"). When marking done with Status, the app sets that option.
+- A "Test" button shows how many tasks would currently be listed.
+
+**Which tasks show:** not done and due **within the next 7 days, overdue included**, sorted by due date. A toggle shows all open tasks.
+
+**Session flow**
+- Start screen: the Task field becomes a picker. Choose one or more Notion tasks as a **queue** (reorderable), or still type a free-text label.
+- Running (main window and mini timer): the **current task** is shown with **✓ Done**. Done writes to Notion, marks the task finished locally and asks for the next task from the queue or the due list. Skipping or switching tasks is also possible.
+- If Notion is unreachable, Done is saved locally and retried later. The session never blocks on the network.
+
+**Data:** new tables `tasks` (notion_page_id, title, due, last_synced_at) and `session_tasks` (session_id, task_id, started_at, ended_at, completed). Events and phases stay as they are. The report and insights get **time per task** and "tasks completed per session". Tasks are cached locally so past reports still show their titles.
+
+**Tests:** property auto-detection, the done-value mapping (checkbox / status / select), due-filter date logic, the queue/next-task state machine, and offline retry. HTTP is mocked; no real Notion calls in tests.
 
 ---
 
