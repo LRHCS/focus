@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { displaySeconds, formatClock, timer, useNow, useTimerState } from "./lib/timer";
-import { formatDuration, getSession, summarize, type SessionDetail } from "./lib/session";
+import { formatDuration, getSession, summarize, timeByApp, type SessionDetail } from "./lib/session";
 
 /** Dashboard window. For now: start screen, running-session card, session report. */
 export default function MainApp() {
@@ -25,7 +26,10 @@ export default function MainApp() {
         ) : state ? (
           <RunningCard state={state} />
         ) : (
-          <StartSession />
+          <>
+            <StartSession />
+            <Settings />
+          </>
         )}
       </div>
     </main>
@@ -95,6 +99,32 @@ function StartSession() {
   );
 }
 
+/** Minimal settings for now; the full settings page comes in milestone 5. */
+function Settings() {
+  const [storeTitles, setStoreTitles] = useState(true);
+  useEffect(() => {
+    invoke<boolean | null>("get_setting", { key: "store_titles" }).then((v) => setStoreTitles(v ?? true));
+  }, []);
+  const toggle = (value: boolean) => {
+    setStoreTitles(value);
+    invoke("set_setting", { key: "store_titles", value });
+  };
+  return (
+    <section className="mt-6 rounded-lg border border-slate-800 bg-slate-900 p-6">
+      <h2 className="text-lg font-medium">Settings</h2>
+      <label className="mt-3 flex items-start gap-3 text-sm">
+        <input type="checkbox" checked={storeTitles} onChange={(e) => toggle(e.target.checked)} className="mt-1" />
+        <span>
+          Store window titles
+          <span className="block text-slate-500">
+            Titles can contain file names, chat names or email subjects. Off = only the app name is saved.
+          </span>
+        </span>
+      </label>
+    </section>
+  );
+}
+
 function NumberField(props: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
   return (
     <label className="block flex-1 text-sm text-slate-400">
@@ -137,7 +167,10 @@ function SessionReport({ id, onClose }: { id: number; onClose: () => void }) {
 
   const s = summarize(detail.phases);
   const { session } = detail;
-  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = (ms: number, seconds = false) =>
+    new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined });
+  const apps = timeByApp(detail.events);
+  const maxMs = apps[0]?.ms ?? 1;
 
   return (
     <section className="rounded-lg border border-slate-800 bg-slate-900 p-6">
@@ -159,6 +192,34 @@ function SessionReport({ id, onClose }: { id: number; onClose: () => void }) {
           value={s.avgRating === null ? "–" : `${s.avgRating.toFixed(1)} / 5 (${s.ratings.join(", ")})`}
         />
       </dl>
+
+      <h3 className="mt-8 text-sm font-medium text-slate-300">Time by app</h3>
+      <ul className="mt-2 space-y-1 text-sm">
+        {apps.slice(0, 10).map((a) => (
+          <li key={a.app} className="flex items-center gap-3">
+            <span className="w-40 truncate">{a.app}</span>
+            <span className="h-2 rounded bg-slate-500" style={{ width: `${(a.ms / maxMs) * 200}px` }} />
+            <span className="text-slate-400">{formatDuration(a.ms)}</span>
+          </li>
+        ))}
+        {apps.length === 0 && <li className="text-slate-500">No activity recorded.</li>}
+      </ul>
+
+      <details className="mt-6 text-sm">
+        <summary className="cursor-pointer text-slate-400">All tracked events ({detail.events.length})</summary>
+        <table className="mt-2 w-full text-left text-xs">
+          <tbody>
+            {detail.events.map((e) => (
+              <tr key={e.id} className="border-t border-slate-800">
+                <td className="py-1 pr-2 text-slate-400">{time(e.started_at, true)}</td>
+                <td className="pr-2 text-slate-400">{Math.round((e.ended_at - e.started_at) / 1000)} s</td>
+                <td className="pr-2">{e.app}</td>
+                <td className="max-w-xs truncate text-slate-400">{e.title ?? "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
 
       <button onClick={onClose} className="mt-6 rounded bg-slate-700 px-4 py-2 hover:bg-slate-600">
         Back

@@ -19,7 +19,18 @@ export type PhaseRow = {
   completed: boolean;
   self_rating: number | null;
 };
-export type SessionDetail = { session: SessionRow; phases: PhaseRow[] };
+export type Category = "learning" | "neutral" | "distraction" | "idle";
+export type EventRow = {
+  id: number;
+  phase_id: number | null;
+  started_at: number;
+  ended_at: number;
+  app: string;
+  title: string | null;
+  domain: string | null;
+  category: Category;
+};
+export type SessionDetail = { session: SessionRow; phases: PhaseRow[]; events: EventRow[] };
 
 export const getSession = (id: number) => invoke<SessionDetail>("get_session", { id });
 
@@ -64,4 +75,16 @@ export function formatDuration(ms: number): string {
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
   return h > 0 ? `${h} h ${m} min` : `${m} min`;
+}
+
+export type AppTime = { app: string; ms: number };
+
+/** Total time per app (or domain, once the extension reports one), longest first. */
+export function timeByApp(events: EventRow[]): AppTime[] {
+  const totals = new Map<string, number>();
+  for (const e of events) {
+    const key = e.domain ?? e.app;
+    totals.set(key, (totals.get(key) ?? 0) + Math.max(0, e.ended_at - e.started_at));
+  }
+  return [...totals].map(([app, ms]) => ({ app, ms })).sort((a, b) => b.ms - a.ms);
 }

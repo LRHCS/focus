@@ -11,6 +11,7 @@ export type TimerState = {
   break_min: number;
   task_label: string | null;
   kind: PhaseKind;
+  phase_id: number;
   phase_started_at: number;
   ends_at: number | null;
   paused: boolean;

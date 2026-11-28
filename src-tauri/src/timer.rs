@@ -90,6 +90,7 @@ pub struct Snapshot {
     pub break_min: i64,
     pub task_label: Option<String>,
     pub kind: PhaseKind,
+    pub phase_id: i64,
     pub phase_started_at: i64,
     /// End time while running; `None` while paused or waiting.
     pub ends_at: Option<i64>,
@@ -234,6 +235,7 @@ impl Timer {
             break_min: s.break_min,
             task_label: s.task_label.clone(),
             kind: s.phase.kind,
+            phase_id: s.phase.id,
             phase_started_at: s.phase.started_at,
             ends_at: if paused { None } else { ends_at },
             paused,

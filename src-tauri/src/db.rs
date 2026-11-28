@@ -156,6 +156,82 @@ pub fn close_dangling(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
+// ---------- events (activity tracking) ----------
+
+pub fn insert_event(
+    conn: &Connection,
+    session_id: i64,
+    phase_id: i64,
+    started_at: i64,
+    ended_at: i64,
+    s: &crate::tracker::Sample,
+) -> rusqlite::Result<i64> {
+    conn.execute(
+        "INSERT INTO events (session_id, phase_id, started_at, ended_at, app, title, domain, category)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![session_id, phase_id, started_at, ended_at, s.app, s.title, s.domain, s.category],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn set_event_end(conn: &Connection, id: i64, ended_at: i64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE events SET ended_at = ?2 WHERE id = ?1", params![id, ended_at])?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct EventRow {
+    pub id: i64,
+    pub phase_id: Option<i64>,
+    pub started_at: i64,
+    pub ended_at: i64,
+    pub app: String,
+    pub title: Option<String>,
+    pub domain: Option<String>,
+    pub category: String,
+}
+
+pub fn events_for_session(conn: &Connection, session_id: i64) -> rusqlite::Result<Vec<EventRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, phase_id, started_at, ended_at, app, title, domain, category
+         FROM events WHERE session_id = ?1 ORDER BY started_at, id",
+    )?;
+    let rows = stmt.query_map([session_id], |r| {
+        Ok(EventRow {
+            id: r.get(0)?,
+            phase_id: r.get(1)?,
+            started_at: r.get(2)?,
+            ended_at: r.get(3)?,
+            app: r.get(4)?,
+            title: r.get(5)?,
+            domain: r.get(6)?,
+            category: r.get(7)?,
+        })
+    })?;
+    rows.collect()
+}
+
+// ---------- settings (key → JSON value) ----------
+
+pub fn get_setting(conn: &Connection, key: &str) -> rusqlite::Result<Option<serde_json::Value>> {
+    let mut stmt = conn.prepare("SELECT value FROM settings WHERE key = ?1")?;
+    let mut rows = stmt.query([key])?;
+    match rows.next()? {
+        // A value that isn't valid JSON is treated as "not set".
+        Some(row) => Ok(serde_json::from_str(&row.get::<_, String>(0)?).ok()),
+        None => Ok(None),
+    }
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &serde_json::Value) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value.to_string()],
+    )?;
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub struct SessionRow {
     pub id: i64,
@@ -181,6 +257,7 @@ pub struct PhaseRow {
 pub struct SessionDetail {
     pub session: SessionRow,
     pub phases: Vec<PhaseRow>,
+    pub events: Vec<EventRow>,
 }
 
 /// One session with all its phases, for the Session Report. The numbers are
@@ -217,7 +294,8 @@ pub fn get_session(conn: &Connection, id: i64) -> rusqlite::Result<SessionDetail
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(SessionDetail { session, phases })
+    let events = events_for_session(conn, id)?;
+    Ok(SessionDetail { session, phases, events })
 }
 
 /// Current schema version (= number of migrations applied).
@@ -266,5 +344,15 @@ mod tests {
         let d = get_session(&conn, s).unwrap();
         assert_eq!(d.phases[0].ended_at, Some(2_000));
         assert_eq!(d.session.ended_at, Some(2_000));
+    }
+
+    #[test]
+    fn settings_round_trip_and_overwrite() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(get_setting(&conn, "store_titles").unwrap(), None);
+        set_setting(&conn, "store_titles", &serde_json::json!(true)).unwrap();
+        set_setting(&conn, "store_titles", &serde_json::json!(false)).unwrap();
+        assert_eq!(get_setting(&conn, "store_titles").unwrap(), Some(serde_json::json!(false)));
     }
 }

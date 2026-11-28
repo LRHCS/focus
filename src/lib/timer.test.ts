@@ -7,6 +7,7 @@ const base: NonNullable<TimerState> = {
   break_min: 5,
   task_label: null,
   kind: "focus",
+  phase_id: 1,
   phase_started_at: 0,
   ends_at: 25 * 60_000,
   paused: false,

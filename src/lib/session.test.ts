@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeMs, formatDuration, summarize, type PhaseRow } from "./session";
+import { activeMs, formatDuration, summarize, timeByApp, type EventRow, type PhaseRow } from "./session";
 
 const MIN = 60_000;
 let nextId = 1;
@@ -52,4 +52,32 @@ describe("formatDuration", () => {
     [59 * MIN, "59 min"],
     [90 * MIN, "1 h 30 min"],
   ])("%i ms → %s", (ms, expected) => expect(formatDuration(ms)).toBe(expected));
+});
+
+describe("timeByApp", () => {
+  const ev = (app: string, start: number, end: number, domain: string | null = null): EventRow => ({
+    id: nextId++,
+    phase_id: 1,
+    started_at: start,
+    ended_at: end,
+    app,
+    title: null,
+    domain,
+    category: "neutral",
+  });
+
+  it("sums per app, longest first, and groups browser time by domain", () => {
+    expect(
+      timeByApp([
+        ev("Code.exe", 0, 10 * MIN),
+        ev("chrome.exe", 10 * MIN, 12 * MIN, "moodle.ethz.ch"),
+        ev("Code.exe", 12 * MIN, 20 * MIN),
+        ev("chrome.exe", 20 * MIN, 21 * MIN, "youtube.com"),
+      ]),
+    ).toEqual([
+      { app: "Code.exe", ms: 18 * MIN },
+      { app: "moodle.ethz.ch", ms: 2 * MIN },
+      { app: "youtube.com", ms: 1 * MIN },
+    ]);
+  });
 });
