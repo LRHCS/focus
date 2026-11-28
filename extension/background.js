@@ -3,21 +3,22 @@
 //
 // Sends a report whenever the active tab, its URL/title, the focused window or
 // audio playback changes, plus every 30 s as a heartbeat. If the app isn't
-// running or the token is wrong, it does nothing else (fails open) and shows a
-// grey "off" badge.
+// reachable it fails open (nothing is blocked), shows a grey "off" badge and
+// keeps retrying every few seconds, so it reconnects by itself as soon as the
+// app is back (e.g. after a restart).
 
+import { API, getToken } from "./api.js";
 import { domainOf } from "./domain.js";
 
-const API = "http://127.0.0.1:47821";
-
-async function getToken() {
-  const { token } = await chrome.storage.local.get("token");
-  return token || null;
-}
+const RETRY_MS = 3000;
+let retryTimer = null;
 
 async function setConnected(ok) {
   await chrome.action.setBadgeText({ text: ok ? "" : "off" });
   if (!ok) await chrome.action.setBadgeBackgroundColor({ color: "#6b7280" });
+  // While disconnected, try again soon instead of waiting for the next tab event.
+  clearTimeout(retryTimer);
+  if (!ok) retryTimer = setTimeout(report, RETRY_MS);
 }
 
 async function report() {
@@ -63,11 +64,17 @@ chrome.windows.onFocusChanged.addListener(report);
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.token) report();
 });
+// The popup asks for a fresh report when it opens.
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg === "report-now") report();
+});
 
-// Heartbeat. 30 s is the shortest interval Chrome allows for alarms.
+// Heartbeat. 30 s is the shortest interval Chrome allows for alarms; it also
+// wakes the worker if Chrome stopped it, so retries resume.
 chrome.alarms.create("heartbeat", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "heartbeat") report();
 });
+chrome.runtime.onStartup.addListener(report);
 
 report();

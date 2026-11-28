@@ -1,7 +1,8 @@
 // Block page: "Back to work" leaves the site, "Override" (after 10 s) opens it
 // for 5 minutes. Both choices are reported to the app, which logs them.
 
-const API = "http://127.0.0.1:47821";
+import { API, getToken } from "./api.js";
+
 const OVERRIDE_DELAY_MS = 10_000;
 
 const params = new URLSearchParams(location.search);
@@ -29,7 +30,7 @@ const tick = setInterval(() => {
 }, 200);
 
 async function report(outcome) {
-  const { token } = await chrome.storage.local.get("token");
+  const token = await getToken();
   const res = await fetch(`${API}/block`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },

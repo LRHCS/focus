@@ -26,10 +26,15 @@ use axum::{
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use tauri::{AppHandle, Manager};
 
 pub const PORT: u16 = 47821;
-const TOKEN_KEY: &str = "extension_token";
+const TOKEN_KEY: &str = "extension_token"; // old location (settings table)
+const TOKEN_FILE: &str = "extension-token.txt";
+/// While the port is taken (e.g. the previous app instance is still shutting
+/// down after a restart), try again this often instead of giving up.
+const BIND_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
 const MAX_TITLE_CHARS: usize = 500;
 const MAX_DOMAIN_CHARS: usize = 253; // longest valid DNS name
 
@@ -55,20 +60,42 @@ struct StateReply {
     paused: bool,
 }
 
-/// The token from the settings table; created (16 random bytes, hex) if missing.
-pub fn token(conn: &Connection) -> rusqlite::Result<String> {
-    if let Some(serde_json::Value::String(t)) = db::get_setting(conn, TOKEN_KEY)? {
-        return Ok(t);
+/// The token lives in its own small file next to the database
+/// (`extension-token.txt`), so it survives anything that happens to focus.db
+/// and the extension stays paired across restarts.
+pub fn load_token(dir: &Path, conn: &Connection) -> Result<String, String> {
+    let file = dir.join(TOKEN_FILE);
+    if let Ok(t) = std::fs::read_to_string(&file) {
+        let t = t.trim();
+        if is_token(t) {
+            return Ok(t.to_string());
+        }
     }
-    regenerate_token(conn)
+    // Older versions kept it in the settings table: move it over, so an already
+    // paired extension keeps working.
+    let t = match db::get_setting(conn, TOKEN_KEY) {
+        Ok(Some(serde_json::Value::String(t))) if is_token(&t) => t,
+        _ => new_token(),
+    };
+    std::fs::write(&file, &t).map_err(|e| e.to_string())?;
+    Ok(t)
 }
 
-pub fn regenerate_token(conn: &Connection) -> rusqlite::Result<String> {
+pub fn regenerate_token(dir: &Path) -> Result<String, String> {
+    let t = new_token();
+    std::fs::write(dir.join(TOKEN_FILE), &t).map_err(|e| e.to_string())?;
+    Ok(t)
+}
+
+/// 16 random bytes as 32 hex characters.
+fn new_token() -> String {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).expect("the OS random number generator failed");
-    let t: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    db::set_setting(conn, TOKEN_KEY, &serde_json::Value::String(t.clone()))?;
-    Ok(t)
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn is_token(t: &str) -> bool {
+    t.len() == 32 && t.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Is this request allowed? Pure function so it can be tested.
@@ -86,8 +113,7 @@ fn authorized(origin: Option<&str>, authorization: Option<&str>, token: &str) ->
 /// Check a request's headers against the stored token, or answer 401.
 fn check(app: &AppHandle, headers: &HeaderMap) -> Result<(), StatusCode> {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    let state = app.state::<AppState>();
-    let token = token(&state.db.lock().unwrap()).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let token = app.state::<AppState>().token.lock().unwrap().clone();
     if authorized(header("origin"), header("authorization"), &token) {
         Ok(())
     } else {
@@ -176,19 +202,22 @@ pub async fn run(app: AppHandle) {
         .route("/tab", post(post_tab))
         .route("/block", post(post_block))
         .with_state(app.clone());
-    match tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await {
-        Ok(listener) => {
-            if let Err(e) = axum::serve(listener, router).await {
-                eprintln!("extension server stopped: {e}");
+    loop {
+        match tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await {
+            Ok(listener) => {
+                *app.state::<AppState>().server_error.lock().unwrap() = None;
+                if let Err(e) = axum::serve(listener, router.clone()).await {
+                    eprintln!("extension server stopped: {e}");
+                }
+            }
+            // E.g. the previous instance is still closing, or another program uses
+            // the port. Settings shows the error; we keep retrying in the background.
+            Err(e) => {
+                let msg = format!("Can't listen on 127.0.0.1:{PORT} ({e}). Retrying every 2 s…");
+                *app.state::<AppState>().server_error.lock().unwrap() = Some(msg);
             }
         }
-        // E.g. a second copy of the app, or another program, uses the port. The app
-        // still works, but Chrome isn't tracked; Settings shows this error.
-        Err(e) => {
-            let msg = format!("Can't listen on 127.0.0.1:{PORT} ({e}). Another program may be using the port.");
-            eprintln!("extension server: {msg}");
-            *app.state::<AppState>().server_error.lock().unwrap() = Some(msg);
-        }
+        tokio::time::sleep(BIND_RETRY).await;
     }
 }
 
@@ -212,12 +241,33 @@ mod tests {
     }
 
     #[test]
-    fn token_is_created_once_and_can_be_regenerated() {
+    fn token_is_created_once_survives_restarts_and_can_be_regenerated() {
+        let dir = std::env::temp_dir().join(format!("focus-token-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
         let mut conn = Connection::open_in_memory().unwrap();
         db::migrate(&mut conn).unwrap();
-        let first = token(&conn).unwrap();
-        assert_eq!(first.len(), 32);
-        assert_eq!(token(&conn).unwrap(), first, "stable across calls");
-        assert_ne!(regenerate_token(&conn).unwrap(), first);
+
+        let first = load_token(&dir, &conn).unwrap();
+        assert!(is_token(&first));
+        // A brand-new database (e.g. reset) must not change the token.
+        let mut fresh = Connection::open_in_memory().unwrap();
+        db::migrate(&mut fresh).unwrap();
+        assert_eq!(load_token(&dir, &fresh).unwrap(), first);
+        assert_ne!(regenerate_token(&dir).unwrap(), first);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn token_moves_over_from_the_settings_table() {
+        let dir = std::env::temp_dir().join(format!("focus-token-move-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        db::migrate(&mut conn).unwrap();
+        let old = "0123456789abcdef0123456789abcdef";
+        db::set_setting(&conn, TOKEN_KEY, &serde_json::json!(old)).unwrap();
+        assert_eq!(load_token(&dir, &conn).unwrap(), old, "already paired extension keeps working");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

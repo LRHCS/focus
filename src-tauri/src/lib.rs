@@ -54,6 +54,21 @@ struct AppState {
     server_error: Mutex<Option<String>>,
     /// Shown blocks and active overrides (milestone 6).
     blocks: Mutex<blocker::Blocks>,
+    /// Extension token (also in extension-token.txt), kept here so requests
+    /// don't touch the disk.
+    token: Mutex<String>,
+    /// %APPDATA%\ch.focus.app — database, token file, backups/.
+    data_dir: std::path::PathBuf,
+}
+
+const KEEP_BACKUPS: usize = 14;
+
+/// Daily backup copy of the database (see db::backup). Never fails the caller.
+fn backup_db(state: &AppState) {
+    let conn = state.db.lock().unwrap();
+    if let Err(e) = db::backup(&conn, &state.data_dir.join("backups"), now_ms(), KEEP_BACKUPS) {
+        eprintln!("backup failed: {e}");
+    }
 }
 
 /// (session id, phase id) while an unpaused focus phase runs; blocking only
@@ -456,6 +471,7 @@ fn end_session_now(app: &AppHandle) -> Result<(), String> {
         Ok(())
     })?;
     close_mini(app);
+    backup_db(&app.state::<AppState>()); // after each session, so a day's work is safe
     if let Some(id) = ended {
         show_main(app);
         let _ = app.emit("session-ended", id); // main window opens the report
@@ -600,7 +616,7 @@ struct ExtensionInfo {
 
 #[tauri::command]
 fn get_extension_info(state: State<AppState>) -> Result<ExtensionInfo, String> {
-    let token = server::token(&state.db.lock().unwrap()).map_err(|e| e.to_string())?;
+    let token = state.token.lock().unwrap().clone();
     let last_report_at = state.browser.lock().unwrap().as_ref().map(|t| t.received_at);
     let server_error = state.server_error.lock().unwrap().clone();
     Ok(ExtensionInfo { token, port: server::PORT, last_report_at, server_error })
@@ -609,7 +625,7 @@ fn get_extension_info(state: State<AppState>) -> Result<ExtensionInfo, String> {
 /// New token; the extension must be given the new one.
 #[tauri::command]
 fn regenerate_extension_token(state: State<AppState>) -> Result<(), String> {
-    server::regenerate_token(&state.db.lock().unwrap()).map_err(|e| e.to_string())?;
+    *state.token.lock().unwrap() = server::regenerate_token(&state.data_dir)?;
     *state.browser.lock().unwrap() = None;
     Ok(())
 }
@@ -655,6 +671,7 @@ pub fn run() {
             // Keeps old events in line with the rules (e.g. events recorded before
             // rules existed). Cheap: one UPDATE per distinct app/site.
             db::reclassify_events(&mut conn, &rules)?;
+            let token = server::load_token(&dir, &conn)?;
             let hotkey = db::get_setting(&conn, "hotkey")?
                 .and_then(|v| v.as_str().map(String::from))
                 .unwrap_or_else(|| DEFAULT_HOTKEY.into());
@@ -665,7 +682,10 @@ pub fn run() {
                 browser: Mutex::new(None),
                 server_error: Mutex::new(None),
                 blocks: Mutex::new(blocker::Blocks::default()),
+                token: Mutex::new(token),
+                data_dir: dir.clone(),
             });
+            backup_db(&app.state::<AppState>());
 
             // A taken hotkey (another app uses it) shouldn't stop the app from starting.
             if let Err(e) = apply_hotkey(app.handle(), &hotkey, None) {

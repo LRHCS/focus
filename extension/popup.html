@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --page: #0b0f17;
+        --panel: #111722;
+        --line: rgba(148, 163, 184, 0.16);
+        --line-strong: rgba(148, 163, 184, 0.28);
+        --fg: #e6edf7;
+        --muted: #8b97ab;
+        --faint: #566174;
+        --accent: #c6f432;
+        --danger: #ff6b5b;
+        --break: #4cc9f0;
+        --waiting: #ffb547;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        width: 300px;
+        background: var(--page);
+        color: var(--fg);
+        font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      .mark { width: 18px; height: 18px; border-radius: 3px; background: var(--accent); display: grid; place-items: center; }
+      .mark::after { content: ""; width: 8px; height: 8px; border: 1.5px solid var(--page); border-radius: 50%; }
+      .brand { font: 600 12px ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.2em; }
+      main { padding: 14px; }
+      .label { font: 500 10.5px ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+      .status { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 15px; font-weight: 600; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+      .dot.on { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+      .dot.bad { background: var(--danger); }
+      .hint { margin: 4px 0 0; color: var(--muted); }
+      .row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); }
+      .row:first-of-type { margin-top: 12px; }
+      .row span:last-child { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+      form { margin-top: 14px; }
+      input {
+        width: 100%; height: 32px; margin-top: 6px; padding: 0 10px;
+        background: var(--panel); color: var(--fg);
+        border: 1px solid var(--line-strong); border-radius: 3px;
+        font: 12px ui-monospace, "Cascadia Mono", Consolas, monospace; outline: none;
+      }
+      input:focus { border-color: var(--accent); }
+      button {
+        width: 100%; height: 32px; margin-top: 8px; border: 0; border-radius: 3px;
+        background: var(--accent); color: var(--page); font: 600 13px "Segoe UI", system-ui, sans-serif;
+      }
+      .error { color: var(--danger); min-height: 18px; margin: 6px 0 0; font-size: 12px; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header><span class="mark"></span><span class="brand">FOCUS</span></header>
+    <main>
+      <div class="label">Desktop app</div>
+      <div class="status"><span id="dot" class="dot"></span><span id="status">Checking…</span></div>
+      <p id="hint" class="hint"></p>
+
+      <div id="details" hidden>
+        <div class="row"><span class="label">Phase</span><span id="phase">—</span></div>
+        <div class="row"><span class="label">This tab</span><span id="domain">—</span></div>
+      </div>
+
+      <form id="form" hidden>
+        <label class="label" for="token">Token</label>
+        <input id="token" placeholder="Paste from Focus → Settings" autocomplete="off" spellcheck="false" />
+        <button type="submit">Connect</button>
+        <p id="error" class="error"></p>
+      </form>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

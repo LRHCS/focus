@@ -157,9 +157,52 @@ const MIGRATIONS: &[&str] = &[
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let mut conn = Connection::open(path)?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.pragma_update(None, "journal_mode", "WAL")?; // safer against crashes, allows concurrent reads
+    // Classic rollback journal, not WAL. With WAL, new data lives in a side file
+    // (focus.db-wal) until a checkpoint, which normally happens on a clean close.
+    // This app is usually ended abruptly (tray Quit, dev restarts), so hours of
+    // data stayed in that side file, and losing it once wiped them (Nov 28).
+    // Now every commit lands in focus.db itself; the journal only exists during a write.
+    conn.pragma_update(None, "journal_mode", "DELETE")?;
+    conn.pragma_update(None, "synchronous", "FULL")?;
     migrate(&mut conn)?;
     Ok(conn)
+}
+
+/// Copy the whole database to `dir/focus-YYYY-MM-DD.db` (one file per day,
+/// refreshed during the day) and delete all but the newest `keep` copies.
+/// Uses SQLite's backup API, so the copy is consistent even while the app runs.
+pub fn backup(conn: &Connection, dir: &Path, now_ms: i64, keep: usize) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(dir)?;
+    let target = dir.join(format!("focus-{}.db", utc_date(now_ms)));
+    let mut copy = Connection::open(&target)?;
+    rusqlite::backup::Backup::new(conn, &mut copy)?.run_to_completion(256, std::time::Duration::ZERO, None)?;
+    drop(copy);
+
+    // Names sort by date, so the newest are last.
+    let mut copies: Vec<_> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("focus-") && n.ends_with(".db")))
+        .collect();
+    copies.sort();
+    for old in copies.iter().take(copies.len().saturating_sub(keep)) {
+        std::fs::remove_file(old)?;
+    }
+    Ok(target)
+}
+
+/// "YYYY-MM-DD" (UTC) for a Unix-ms timestamp, without a date library.
+/// Algorithm: days since 1970 → civil date (Howard Hinnant's `civil_from_days`).
+fn utc_date(ms: i64) -> String {
+    let z = ms.div_euclid(86_400_000) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// Run every migration newer than the database's current `user_version`.
@@ -625,6 +668,74 @@ mod tests {
         let u = unclassified(&conn, &rules, Some(s)).unwrap();
         let got: Vec<(&str, i64)> = u.iter().map(|x| (x.pattern.as_str(), x.ms)).collect();
         assert_eq!(got, [("overleaf.com", 80), ("zotero.exe", 50)]);
+    }
+
+    #[test]
+    fn utc_dates() {
+        assert_eq!(utc_date(0), "1970-01-01");
+        assert_eq!(utc_date(951_782_400_000), "2000-02-29"); // leap day
+        assert_eq!(utc_date(1_795_864_000_000), "2026-11-28");
+    }
+
+    #[test]
+    fn file_database_survives_reopen_without_side_files() {
+        let dir = std::env::temp_dir().join(format!("focus-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("focus.db");
+        {
+            let conn = open(&path).unwrap();
+            insert_session(&conn, 1, 25, 5, Some("kept")).unwrap();
+            // Simulate an abrupt end: the connection is simply leaked, never closed.
+            std::mem::forget(conn);
+        }
+        assert!(!dir.join("focus.db-wal").exists(), "no WAL side file");
+        let conn = open(&path).unwrap();
+        assert_eq!(get_session(&conn, 1).unwrap().session.task_label.as_deref(), Some("kept"));
+        drop(conn);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_existing_wal_database_is_switched_to_rollback_journal() {
+        let dir = std::env::temp_dir().join(format!("focus-wal-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("focus.db");
+        {
+            // How databases were created before this fix.
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+            conn.execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);").unwrap();
+        }
+        let conn = open(&path).unwrap();
+        let mode: String = conn.pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
+        assert_eq!(mode, "delete");
+        drop(conn);
+        let header = std::fs::read(&path).unwrap();
+        assert_eq!((header[18], header[19]), (1, 1), "file header says rollback journal");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backups_are_consistent_and_pruned() {
+        let dir = std::env::temp_dir().join(format!("focus-backup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        insert_session(&conn, 1, 25, 5, Some("backed up")).unwrap();
+
+        let day = 86_400_000;
+        for d in 0..5 {
+            backup(&conn, &dir, 1_795_864_000_000 + d * day, 3).unwrap();
+        }
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["focus-2026-11-30.db", "focus-2026-12-01.db", "focus-2026-12-02.db"]);
+
+        let copy = Connection::open(dir.join("focus-2026-12-02.db")).unwrap();
+        assert_eq!(get_session(&copy, 1).unwrap().session.task_label.as_deref(), Some("backed up"));
+        drop(copy);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
