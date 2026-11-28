@@ -17,7 +17,8 @@ import { useEffect, useState } from "react";
 import type { DayStat, Friendship, LiveRow, Profile } from "./model";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+// Supabase calls it "anon" (older projects) or "publishable" (newer); both work.
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 /** False when the build has no Supabase project configured (.env.social.local). */
 export const configured = Boolean(url && key);
@@ -29,6 +30,9 @@ export const supabase = createClient(url ?? "https://missing.supabase.co", key ?
 const REDIRECT = "http://127.0.0.1:47821/auth/callback";
 
 export type OAuthProvider = "google" | "github" | "notion";
+
+/** The provider of the sign-in started from this window, until the browser comes back. */
+let pendingProvider: OAuthProvider | null = null;
 
 /** Throw Supabase errors as plain Errors with their message. */
 async function run<R extends { data: unknown; error: { message: string } | null }>(q: PromiseLike<R>): Promise<R["data"]> {
@@ -47,6 +51,7 @@ export const auth = {
   oauth: async (provider: OAuthProvider) => {
     const { url } = await run(supabase.auth.signInWithOAuth({ provider, options: { redirectTo: REDIRECT, skipBrowserRedirect: true } }));
     if (!url) throw new Error("Supabase didn't return a sign-in page.");
+    pendingProvider = provider;
     await invoke("open_sign_in", { url });
   },
 };
@@ -72,8 +77,13 @@ export function useOAuthCallback(onNotion: (token: string) => void) {
   useEffect(() => {
     const unlisten = listen<string>("oauth-code", async (e) => {
       try {
+        const provider = pendingProvider;
+        pendingProvider = null;
         const { session } = await run(supabase.auth.exchangeCodeForSession(e.payload));
-        if (session?.user.app_metadata.provider === "notion" && session.provider_token) onNotion(session.provider_token);
+        // Only a token from a Notion sign-in started here goes to Notion. (Not
+        // app_metadata.provider: that's how the account was first created, so after
+        // a Google sign-in it could still say "notion" and leak the Google token.)
+        if (provider === "notion" && session?.provider_token) onNotion(session.provider_token);
       } catch (err) {
         console.error("sign-in failed", err);
       }
