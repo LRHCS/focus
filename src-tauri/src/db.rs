@@ -260,6 +260,11 @@ pub fn insert_session(
     Ok(conn.last_insert_rowid())
 }
 
+pub fn set_session_label(conn: &Connection, id: i64, label: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE study_sessions SET task_label = ?2 WHERE id = ?1", params![id, label])?;
+    Ok(())
+}
+
 pub fn end_session(conn: &Connection, id: i64, ended_at: i64) -> rusqlite::Result<()> {
     conn.execute("UPDATE study_sessions SET ended_at = ?2 WHERE id = ?1", params![id, ended_at])?;
     Ok(())

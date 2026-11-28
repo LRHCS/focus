@@ -39,7 +39,7 @@ function StartSession() {
   // The first chosen task becomes the current one, the rest wait in the queue.
   const start = async () => {
     try {
-      await timer.start(focusMin, breakMin, label.trim() || queue[0]?.title || null);
+      await timer.start(focusMin, breakMin, label.trim() || null); // no label → named after the first task
       if (queue.length) {
         await tasks.setQueue(queue.slice(1));
         await tasks.start(queue[0]);

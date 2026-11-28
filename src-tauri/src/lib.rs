@@ -906,18 +906,20 @@ fn set_task_queue(app: AppHandle, tasks: Vec<db::TaskInput>) -> Result<(), Strin
     Ok(())
 }
 
-/// Work on `task` now (it leaves the queue if it was in it).
+/// Work on `task` now (it leaves the queue if it was in it). A session without
+/// a label is named after it.
 #[tauri::command]
 fn start_task(app: AppHandle, task: db::TaskInput) -> Result<(), String> {
     check_task(&task)?;
-    let state = app.state::<AppState>();
-    let id = current_session_id(&state)?;
-    let conn = state.db.lock().unwrap();
-    let now = now_ms();
-    let task_id = db::upsert_task(&conn, &task, now).map_err(to_err)?;
-    db::start_session_task(&conn, id, task_id, now).map_err(to_err)?;
-    let queue: Vec<i64> = db::get_queue(&conn, id).map_err(to_err)?.iter().map(|t| t.id).filter(|t| *t != task_id).collect();
-    db::set_queue(&conn, id, &queue).map_err(to_err)?;
+    let id = current_session_id(&app.state::<AppState>())?;
+    // with_timer: the label is also in the timer, and the new state is broadcast.
+    with_timer(&app, |t, conn, now| {
+        let task_id = db::upsert_task(conn, &task, now)?;
+        db::start_session_task(conn, id, task_id, now)?;
+        let queue: Vec<i64> = db::get_queue(conn, id)?.iter().map(|t| t.id).filter(|t| *t != task_id).collect();
+        db::set_queue(conn, id, &queue)?;
+        t.name_if_unnamed(conn, &task.title)
+    })?;
     let _ = app.emit("tasks-changed", ());
     Ok(())
 }

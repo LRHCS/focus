@@ -205,6 +205,15 @@ impl Timer {
         }
     }
 
+    /// A session started without a label takes the name of its first task.
+    pub fn name_if_unnamed(&mut self, conn: &Connection, label: &str) -> rusqlite::Result<()> {
+        if let Some(s) = self.session.as_mut().filter(|s| s.task_label.is_none()) {
+            db::set_session_label(conn, s.id, label)?;
+            s.task_label = Some(label.to_string());
+        }
+        Ok(())
+    }
+
     /// End the session. Returns its id so the UI can open the report.
     pub fn end(&mut self, conn: &Connection, now: i64) -> rusqlite::Result<Option<i64>> {
         let Some(s) = self.session.take() else { return Ok(None) };
@@ -269,6 +278,24 @@ mod tests {
             .into_iter()
             .map(|p| (p.kind, p.started_at, p.ended_at, p.completed))
             .collect()
+    }
+
+    #[test]
+    fn unnamed_session_takes_the_first_task_name_only() {
+        let (conn, mut t) = setup();
+        t.start(&conn, T0, 25, 5, None).unwrap();
+        t.name_if_unnamed(&conn, "DiMa Aufgabe W09").unwrap();
+        t.name_if_unnamed(&conn, "AuD Bonus W10").unwrap(); // already named: unchanged
+        let snap = t.snapshot(T0).unwrap();
+        assert_eq!(snap.task_label.as_deref(), Some("DiMa Aufgabe W09"));
+        let saved = db::get_session(&conn, snap.session_id).unwrap().session.task_label;
+        assert_eq!(saved.as_deref(), Some("DiMa Aufgabe W09"));
+
+        // A label you typed is never replaced.
+        let (conn, mut t) = setup();
+        t.start(&conn, T0, 25, 5, Some("Exam prep".into())).unwrap();
+        t.name_if_unnamed(&conn, "DiMa Aufgabe W09").unwrap();
+        assert_eq!(t.snapshot(T0).unwrap().task_label.as_deref(), Some("Exam prep"));
     }
 
     #[test]
