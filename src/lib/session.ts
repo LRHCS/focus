@@ -1,0 +1,67 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { PhaseKind } from "./timer";
+
+/** Mirrors `db::SessionDetail` in src-tauri/src/db.rs. */
+export type SessionRow = {
+  id: number;
+  started_at: number;
+  ended_at: number | null;
+  focus_min: number;
+  break_min: number;
+  task_label: string | null;
+};
+export type PhaseRow = {
+  id: number;
+  kind: PhaseKind;
+  started_at: number;
+  ended_at: number | null;
+  paused_ms: number;
+  completed: boolean;
+  self_rating: number | null;
+};
+export type SessionDetail = { session: SessionRow; phases: PhaseRow[] };
+
+export const getSession = (id: number) => invoke<SessionDetail>("get_session", { id });
+
+/** Active time of a phase: wall time minus pauses. Open phases count as 0. */
+export function activeMs(p: PhaseRow): number {
+  if (p.ended_at === null) return 0;
+  return Math.max(0, p.ended_at - p.started_at - p.paused_ms);
+}
+
+export type SessionSummary = {
+  focusMs: number;
+  breakMs: number;
+  /** Time between a break ending and clicking "Start focus". */
+  waitingMs: number;
+  pausedMs: number;
+  focusBlocksCompleted: number;
+  focusBlocksStarted: number;
+  ratings: number[];
+  avgRating: number | null;
+};
+
+export function summarize(phases: PhaseRow[]): SessionSummary {
+  const sum = (kind: PhaseKind) =>
+    phases.filter((p) => p.kind === kind).reduce((acc, p) => acc + activeMs(p), 0);
+  const focus = phases.filter((p) => p.kind === "focus");
+  const ratings = focus.flatMap((p) => (p.self_rating === null ? [] : [p.self_rating]));
+  return {
+    focusMs: sum("focus"),
+    breakMs: sum("break"),
+    waitingMs: sum("waiting"),
+    pausedMs: phases.reduce((acc, p) => acc + p.paused_ms, 0),
+    focusBlocksCompleted: focus.filter((p) => p.completed).length,
+    focusBlocksStarted: focus.length,
+    ratings,
+    avgRating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null,
+  };
+}
+
+/** 5_400_000 → "1 h 30 min", 90_000 → "1 min", 0 → "0 min" */
+export function formatDuration(ms: number): string {
+  const totalMin = Math.round(ms / 60_000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0 ? `${h} h ${m} min` : `${m} min`;
+}

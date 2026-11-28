@@ -5,7 +5,8 @@
 //! - The `?` at the end of a call means "if this returned an error, return
 //!   that error from the current function right away; otherwise unwrap the value".
 
-use rusqlite::Connection;
+use rusqlite::{params, Connection};
+use serde::Serialize;
 use std::path::Path;
 
 /// Each entry is one migration. Migration N (1-based) runs only if the database's
@@ -99,12 +100,134 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+// ---------- study sessions & phases ----------
+
+pub fn insert_session(
+    conn: &Connection,
+    started_at: i64,
+    focus_min: i64,
+    break_min: i64,
+    task_label: Option<&str>,
+) -> rusqlite::Result<i64> {
+    conn.execute(
+        "INSERT INTO study_sessions (started_at, focus_min, break_min, task_label) VALUES (?1, ?2, ?3, ?4)",
+        params![started_at, focus_min, break_min, task_label],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn end_session(conn: &Connection, id: i64, ended_at: i64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE study_sessions SET ended_at = ?2 WHERE id = ?1", params![id, ended_at])?;
+    Ok(())
+}
+
+pub fn insert_phase(conn: &Connection, session_id: i64, kind: &str, started_at: i64) -> rusqlite::Result<i64> {
+    conn.execute(
+        "INSERT INTO phases (session_id, kind, started_at) VALUES (?1, ?2, ?3)",
+        params![session_id, kind, started_at],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn close_phase(conn: &Connection, id: i64, ended_at: i64, paused_ms: i64, completed: bool) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE phases SET ended_at = ?2, paused_ms = ?3, completed = ?4 WHERE id = ?1",
+        params![id, ended_at, paused_ms, completed],
+    )?;
+    Ok(())
+}
+
+pub fn set_rating(conn: &Connection, phase_id: i64, rating: i64) -> rusqlite::Result<()> {
+    conn.execute("UPDATE phases SET self_rating = ?2 WHERE id = ?1", params![phase_id, rating])?;
+    Ok(())
+}
+
+/// After a crash, sessions and phases can be left without `ended_at`. Close them at
+/// the last moment we have evidence for: the latest tracked event in that phase
+/// (from milestone 3 on), otherwise the phase's own start, so no time is invented.
+pub fn close_dangling(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "UPDATE phases SET ended_at = COALESCE(
+             (SELECT MAX(e.ended_at) FROM events e WHERE e.phase_id = phases.id), started_at)
+         WHERE ended_at IS NULL;
+         UPDATE study_sessions SET ended_at = COALESCE(
+             (SELECT MAX(p.ended_at) FROM phases p WHERE p.session_id = study_sessions.id), started_at)
+         WHERE ended_at IS NULL;",
+    )
+}
+
+#[derive(Serialize)]
+pub struct SessionRow {
+    pub id: i64,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub focus_min: i64,
+    pub break_min: i64,
+    pub task_label: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct PhaseRow {
+    pub id: i64,
+    pub kind: String,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub paused_ms: i64,
+    pub completed: bool,
+    pub self_rating: Option<i64>,
+}
+
+#[derive(Serialize)]
+pub struct SessionDetail {
+    pub session: SessionRow,
+    pub phases: Vec<PhaseRow>,
+}
+
+/// One session with all its phases, for the Session Report. The numbers are
+/// computed in TypeScript (src/lib/session.ts).
+pub fn get_session(conn: &Connection, id: i64) -> rusqlite::Result<SessionDetail> {
+    let session = conn.query_row(
+        "SELECT id, started_at, ended_at, focus_min, break_min, task_label FROM study_sessions WHERE id = ?1",
+        [id],
+        |r| {
+            Ok(SessionRow {
+                id: r.get(0)?,
+                started_at: r.get(1)?,
+                ended_at: r.get(2)?,
+                focus_min: r.get(3)?,
+                break_min: r.get(4)?,
+                task_label: r.get(5)?,
+            })
+        },
+    )?;
+    let mut stmt = conn.prepare(
+        "SELECT id, kind, started_at, ended_at, paused_ms, completed, self_rating
+         FROM phases WHERE session_id = ?1 ORDER BY started_at, id",
+    )?;
+    let phases = stmt
+        .query_map([id], |r| {
+            Ok(PhaseRow {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                started_at: r.get(2)?,
+                ended_at: r.get(3)?,
+                paused_ms: r.get(4)?,
+                completed: r.get(5)?,
+                self_rating: r.get(6)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(SessionDetail { session, phases })
+}
+
 /// Current schema version (= number of migrations applied).
+#[cfg(test)]
 pub fn schema_version(conn: &Connection) -> rusqlite::Result<i64> {
     conn.pragma_query_value(None, "user_version", |row| row.get(0))
 }
 
 /// Names of all user tables, alphabetically.
+#[cfg(test)]
 pub fn table_names(conn: &Connection) -> rusqlite::Result<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -129,5 +252,19 @@ mod tests {
             table_names(&conn).unwrap(),
             ["block_events", "events", "phases", "rules", "settings", "study_sessions"]
         );
+    }
+
+    #[test]
+    fn close_dangling_uses_phase_start_without_events() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let s = insert_session(&conn, 1_000, 25, 5, None).unwrap();
+        insert_phase(&conn, s, "focus", 2_000).unwrap();
+
+        close_dangling(&conn).unwrap();
+
+        let d = get_session(&conn, s).unwrap();
+        assert_eq!(d.phases[0].ended_at, Some(2_000));
+        assert_eq!(d.session.ended_at, Some(2_000));
     }
 }

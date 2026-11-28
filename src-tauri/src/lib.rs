@@ -1,62 +1,260 @@
 mod db;
+mod timer;
 
 use rusqlite::Connection;
-use serde::Serialize;
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, State, WindowEvent,
+    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+use timer::{Timer, Transition};
+
+/// WebView2 flags. Every window must use the exact same string (WebView2 shares one
+/// browser process), so the main window gets it too, in tauri.conf.json.
+/// The first part is Tauri's default; `--autoplay-policy` lets the mini window
+/// play the phase-change sound without a click first.
+const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
+const MINI_W: f64 = 280.0;
+const MINI_H: f64 = 160.0;
 
 /// Shared app state. Tauri keeps one instance and hands it to commands.
-/// `Mutex` makes sure only one thread uses the SQLite connection at a time.
+/// `Mutex` makes sure only one thread uses each part at a time.
+/// Lock order is always timer → db, so two threads can never wait on each other.
 struct AppState {
     db: Mutex<Connection>,
-    db_path: String,
+    timer: Mutex<Timer>,
 }
 
-#[derive(Serialize)]
-struct DbStatus {
-    path: String,
-    schema_version: i64,
-    tables: Vec<String>,
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64
 }
 
-/// Called from the UI (`invoke("db_status")`) to show that the DB is set up.
-/// Returning `Result<_, String>` turns a Rust error into a rejected JS promise.
-#[tauri::command]
-fn db_status(state: State<AppState>) -> Result<DbStatus, String> {
+/// Send the current timer state to every window ("timer-state" event).
+fn emit_timer(app: &AppHandle, timer: &Timer) {
+    let _ = app.emit("timer-state", timer.snapshot(now_ms())); // `let _ =` ignores the result
+}
+
+/// Lock timer + db, run `f`, then broadcast the new timer state.
+/// `F: FnOnce(...)` means "any function/closure with this signature".
+fn with_timer<F>(app: &AppHandle, f: F) -> Result<(), String>
+where
+    F: FnOnce(&mut Timer, &Connection, i64) -> rusqlite::Result<()>,
+{
+    let state = app.state::<AppState>();
+    let mut timer = state.timer.lock().unwrap();
     let conn = state.db.lock().unwrap();
-    Ok(DbStatus {
-        path: state.db_path.clone(),
-        schema_version: db::schema_version(&conn).map_err(|e| e.to_string())?,
-        tables: db::table_names(&conn).map_err(|e| e.to_string())?,
-    })
+    f(&mut timer, &conn, now_ms()).map_err(|e| e.to_string())?;
+    emit_timer(app, &timer);
+    Ok(())
 }
 
-/// Bring the dashboard window back from the tray.
+// ---------- windows ----------
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize(); // `let _ =` ignores the (unimportant) error result
+        let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
 }
 
+/// Create the mini timer window in the bottom-right corner of the primary screen.
+/// If it was moved before, the window-state plugin restores that position instead.
+fn open_mini(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window("mini") {
+        return w.show();
+    }
+    let mut builder = WebviewWindowBuilder::new(app, "mini", WebviewUrl::App("index.html".into()))
+        .title("Focus timer")
+        .inner_size(MINI_W, MINI_H)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .additional_browser_args(BROWSER_ARGS);
+    if let Some(m) = app.primary_monitor()? {
+        // work_area = screen minus the taskbar, in physical pixels → convert to logical.
+        let area = m.work_area();
+        let scale = m.scale_factor();
+        let x = (area.position.x as f64 + area.size.width as f64) / scale - MINI_W - 16.0;
+        let y = (area.position.y as f64 + area.size.height as f64) / scale - MINI_H - 16.0;
+        builder = builder.position(x, y);
+    }
+    builder.build()?;
+    Ok(())
+}
+
+fn close_mini(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("mini") {
+        let _ = app.save_window_state(StateFlags::POSITION); // remember where it was dragged
+        let _ = w.destroy();
+    }
+}
+
+/// Global hotkey: show/hide the mini window while a session is running.
+fn toggle_mini(app: &AppHandle) {
+    if !app.state::<AppState>().timer.lock().unwrap().is_running() {
+        return;
+    }
+    if let Some(w) = app.get_webview_window("mini") {
+        let visible = w.is_visible().unwrap_or(false);
+        let _ = if visible { w.hide() } else { w.show() };
+    }
+}
+
+fn notify_transition(app: &AppHandle, t: &Transition, break_min: i64) {
+    let (title, body) = match t {
+        Transition::FocusDone => ("Focus block done".to_string(), format!("Take a {break_min}-minute break.")),
+        Transition::BreakDone => ("Break over".to_string(), "Click Start focus when you're ready.".to_string()),
+    };
+    let _ = app.notification().builder().title(title).body(body).show();
+    let _ = app.emit("phase-changed", ()); // the mini window plays the sound
+}
+
+/// Background thread: advance the timer 4× per second.
+fn spawn_ticker(app: AppHandle) {
+    // `move ||` = closure that takes ownership of `app`, so it can live on another thread.
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(250));
+        let state = app.state::<AppState>();
+        let mut timer = state.timer.lock().unwrap();
+        let conn = state.db.lock().unwrap();
+        match timer.tick(&conn, now_ms()) {
+            Ok(Some(t)) => {
+                emit_timer(&app, &timer);
+                notify_transition(&app, &t, timer.break_min());
+            }
+            Ok(None) => {}
+            Err(e) => eprintln!("timer tick failed: {e}"),
+        }
+    });
+}
+
+// ---------- commands (called from JS with `invoke("name", { args })`) ----------
+
+#[tauri::command]
+fn get_timer_state(state: State<AppState>) -> Option<timer::Snapshot> {
+    state.timer.lock().unwrap().snapshot(now_ms())
+}
+
+/// JS passes camelCase keys (`focusMin`); Tauri maps them to these snake_case names.
+/// `async` because it creates a window: on Windows, creating a window from a
+/// synchronous command blocks the main thread and the new window stays blank.
+#[tauri::command]
+async fn start_session(app: AppHandle, focus_min: i64, break_min: i64, task_label: Option<String>) -> Result<(), String> {
+    if !(1..=180).contains(&focus_min) || !(1..=60).contains(&break_min) {
+        return Err("Focus must be 1–180 min and break 1–60 min.".into());
+    }
+    let label = task_label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
+    with_timer(&app, |t, conn, now| t.start(conn, now, focus_min, break_min, label))?;
+    open_mini(&app).map_err(|e| e.to_string())?;
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn pause_timer(app: AppHandle) -> Result<(), String> {
+    with_timer(&app, |t, _, now| {
+        t.pause(now);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn resume_timer(app: AppHandle) -> Result<(), String> {
+    with_timer(&app, |t, _, now| {
+        t.resume(now);
+        Ok(())
+    })
+}
+
+/// "Start focus" after a break, or "Skip break" during one.
+#[tauri::command]
+fn start_focus(app: AppHandle) -> Result<(), String> {
+    with_timer(&app, |t, conn, now| t.start_focus(conn, now))
+}
+
+/// `rating: None` = skipped.
+#[tauri::command]
+fn rate_focus(app: AppHandle, phase_id: i64, rating: Option<i64>) -> Result<(), String> {
+    with_timer(&app, |t, conn, _| t.rate(conn, phase_id, rating))
+}
+
+#[tauri::command]
+async fn end_session(app: AppHandle) -> Result<(), String> {
+    end_session_now(&app)
+}
+
+/// Also used by the tray's Quit item (which can't await an async command).
+fn end_session_now(app: &AppHandle) -> Result<(), String> {
+    let mut ended = None;
+    with_timer(app, |t, conn, now| {
+        ended = t.end(conn, now)?;
+        Ok(())
+    })?;
+    close_mini(app);
+    if let Some(id) = ended {
+        show_main(app);
+        let _ = app.emit("session-ended", id); // main window opens the report
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_session(state: State<AppState>, id: i64) -> Result<db::SessionDetail, String> {
+    db::get_session(&state.db.lock().unwrap(), id).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let hotkey = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyF);
+
     tauri::Builder::default()
-        .setup(|app| {
+        .plugin(tauri_plugin_notification::init())
+        // Only remember the mini window's position; the main window opens normally.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::POSITION)
+                .with_denylist(&["main"])
+                .build(),
+        )
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if event.state() == ShortcutState::Pressed && shortcut == &hotkey {
+                        toggle_mini(app);
+                    }
+                })
+                .build(),
+        )
+        .setup(move |app| {
             // Database in %APPDATA%\ch.focus.app\focus.db
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let path = dir.join("focus.db");
             let conn = db::open(&path)?;
+            db::close_dangling(&conn)?; // sessions left open by a crash
             app.manage(AppState {
                 db: Mutex::new(conn),
-                db_path: path.display().to_string(),
+                timer: Mutex::new(Timer::default()),
             });
+
+            // A taken hotkey (another app uses it) shouldn't stop the app from starting.
+            use tauri_plugin_global_shortcut::GlobalShortcutExt;
+            if let Err(e) = app.global_shortcut().register(hotkey) {
+                eprintln!("could not register Ctrl+Alt+F: {e}");
+            }
 
             // Tray icon: left click opens the dashboard, right click shows the menu.
             let open = MenuItem::with_id(app, "open", "Open dashboard", true, None::<&str>)?;
@@ -69,7 +267,11 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main(app),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        // End a running session cleanly so its time is saved.
+                        let _ = end_session_now(app);
+                        app.exit(0);
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -83,9 +285,12 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+
+            spawn_ticker(app.handle().clone());
             Ok(())
         })
-        // Closing the main window only hides it to the tray; "Quit" in the tray exits.
+        // Closing the main window only hides it to the tray. The mini window has no
+        // close button; it closes when the session ends.
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
@@ -94,7 +299,16 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![db_status])
+        .invoke_handler(tauri::generate_handler![
+            get_timer_state,
+            start_session,
+            pause_timer,
+            resume_timer,
+            start_focus,
+            rate_focus,
+            end_session,
+            get_session
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
