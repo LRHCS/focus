@@ -28,8 +28,9 @@ const LINE = "#191919";
 
 /**
  * A Notion-style block: the front face (accent, or white in mono) with a dark
- * outline, and the block's top and left sides in solid black, so it reads as a
- * small 3D cube. The dial sits on the front face.
+ * outline, its top side in the face colour and its left side in solid black,
+ * so it reads as a small 3D cube. A stopwatch (dial with its button on top)
+ * sits on the front face.
  * Measurements are whole pixels for the exact `size`, so 16 px stays sharp.
  */
 export function iconSvg(size: number, face: string, glyph = luminance(face) > 0.15 ? LINE : "#ffffff"): string {
@@ -51,19 +52,22 @@ export function iconSvg(size: number, face: string, glyph = luminance(face) > 0.
   const r = Math.round(side * 0.29);
   const hand = Math.round(r * 0.62);
   const dot = Math.max(1, Math.round(w * 0.85));
-  const crown = n >= 48;
-  const cy = cx + (crown ? Math.round(side * 0.04) : 0);
+  // Stopwatch button on top of the ring: a short stem and a wider cap.
+  const stem = Math.max(1, Math.round(w * 0.7));
+  const capW = Math.max(3, Math.round(w * 2.4));
+  const capH = Math.max(1, Math.round(w * 0.9));
+  const cy = Math.round(cx + (stem + capH) / 2); // centre stopwatch + button on the face
+  const ringTop = cy - r - w / 2;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 ${n} ${n}">` +
-    `<polygon points="${top}" fill="${LINE}" ${edge}/>` +
+    `<polygon points="${top}" fill="${face}" ${edge}/>` +
     `<polygon points="${left}" fill="${LINE}" ${edge}/>` +
     `<rect x="${lo + d}" y="${lo + d}" width="${side}" height="${side}" rx="${Math.round(b / 2)}" fill="${face}" ${edge}/>` +
     `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${glyph}" stroke-width="${w}"/>` +
     `<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - hand}" stroke="${glyph}" stroke-width="${w}" stroke-linecap="round"/>` +
     `<circle cx="${cx}" cy="${cy}" r="${dot}" fill="${glyph}"/>` +
-    (crown
-      ? `<line x1="${cx}" y1="${Math.round(lo + d + side * 0.09)}" x2="${cx}" y2="${Math.round(cy - r - w * 1.4)}" stroke="${glyph}" stroke-width="${w}" stroke-linecap="round"/>`
-      : "") +
+    `<rect x="${cx - w / 2}" y="${ringTop - stem}" width="${w}" height="${stem + w / 2}" fill="${glyph}"/>` +
+    `<rect x="${cx - capW / 2}" y="${ringTop - stem - capH}" width="${capW}" height="${capH}" rx="${capH / 3}" fill="${glyph}"/>` +
     `</svg>`
   );
 }
