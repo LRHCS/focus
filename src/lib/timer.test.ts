@@ -13,7 +13,7 @@ const base: NonNullable<TimerState> = {
   paused: false,
   remaining_ms: 25 * 60_000,
   focus_blocks_done: 0,
-  pending_rating: null,
+  last_focus_phase: null,
 };
 
 describe("displaySeconds", () => {

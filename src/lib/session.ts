@@ -18,7 +18,6 @@ export type PhaseRow = {
   ended_at: number | null;
   paused_ms: number;
   completed: boolean;
-  self_rating: number | null;
 };
 export type Category = "learning" | "neutral" | "distraction" | "idle";
 export type EventRow = {
@@ -62,15 +61,12 @@ export type SessionSummary = {
   pausedMs: number;
   focusBlocksCompleted: number;
   focusBlocksStarted: number;
-  ratings: number[];
-  avgRating: number | null;
 };
 
 export function summarize(phases: PhaseRow[]): SessionSummary {
   const sum = (kind: PhaseKind) =>
     phases.filter((p) => p.kind === kind).reduce((acc, p) => acc + activeMs(p), 0);
   const focus = phases.filter((p) => p.kind === "focus");
-  const ratings = focus.flatMap((p) => (p.self_rating === null ? [] : [p.self_rating]));
   return {
     focusMs: sum("focus"),
     breakMs: sum("break"),
@@ -78,8 +74,6 @@ export function summarize(phases: PhaseRow[]): SessionSummary {
     pausedMs: phases.reduce((acc, p) => acc + p.paused_ms, 0),
     focusBlocksCompleted: focus.filter((p) => p.completed).length,
     focusBlocksStarted: focus.length,
-    ratings,
-    avgRating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null,
   };
 }
 

@@ -452,12 +452,6 @@ fn start_focus(app: AppHandle) -> Result<(), String> {
     with_timer(&app, |t, conn, now| t.start_focus(conn, now))
 }
 
-/// `rating: None` = skipped.
-#[tauri::command]
-fn rate_focus(app: AppHandle, phase_id: i64, rating: Option<i64>) -> Result<(), String> {
-    with_timer(&app, |t, conn, _| t.rate(conn, phase_id, rating))
-}
-
 #[tauri::command]
 async fn end_session(app: AppHandle) -> Result<(), String> {
     end_session_now(&app)
@@ -769,7 +763,6 @@ pub fn run() {
             pause_timer,
             resume_timer,
             start_focus,
-            rate_focus,
             end_session,
             get_setting,
             set_setting,

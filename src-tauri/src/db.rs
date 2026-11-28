@@ -255,11 +255,6 @@ pub fn close_phase(conn: &Connection, id: i64, ended_at: i64, paused_ms: i64, co
     Ok(())
 }
 
-pub fn set_rating(conn: &Connection, phase_id: i64, rating: i64) -> rusqlite::Result<()> {
-    conn.execute("UPDATE phases SET self_rating = ?2 WHERE id = ?1", params![phase_id, rating])?;
-    Ok(())
-}
-
 /// After a crash, sessions and phases can be left without `ended_at`. Close them at
 /// the last moment we have evidence for: the latest tracked event in that phase
 /// (from milestone 3 on), otherwise the phase's own start, so no time is invented.
@@ -549,7 +544,6 @@ pub struct PhaseRow {
     pub ended_at: Option<i64>,
     pub paused_ms: i64,
     pub completed: bool,
-    pub self_rating: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -590,7 +584,7 @@ fn load_sessions(conn: &Connection, where_sql: &str, params: impl rusqlite::Para
 
 fn load_phases(conn: &Connection, session_ids: &[i64]) -> rusqlite::Result<Vec<PhaseRow>> {
     let sql = format!(
-        "SELECT id, session_id, kind, started_at, ended_at, paused_ms, completed, self_rating
+        "SELECT id, session_id, kind, started_at, ended_at, paused_ms, completed
          FROM phases WHERE session_id IN ({}) ORDER BY started_at, id",
         id_list(session_ids)
     );
@@ -604,7 +598,6 @@ fn load_phases(conn: &Connection, session_ids: &[i64]) -> rusqlite::Result<Vec<P
             ended_at: r.get(4)?,
             paused_ms: r.get(5)?,
             completed: r.get(6)?,
-            self_rating: r.get(7)?,
         })
     })?;
     rows.collect()

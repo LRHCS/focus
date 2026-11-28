@@ -1,11 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Pause, Play, SkipForward, Square } from "lucide-react";
 import { beep } from "./lib/beep";
-import { getSetting } from "./lib/settings";
+import { blockScores, type ScoreBreakdown } from "./lib/score";
+import { getSession } from "./lib/session";
+import { getSetting, useScoreSettings } from "./lib/settings";
 import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, useTimerState } from "./lib/timer";
 
-const RATING_TIMEOUT_MS = 60_000;
+/** How long the measured block score stays on screen after a focus block ends. */
+const BLOCK_SCORE_MS = 10_000;
 
 /** The small always-on-top timer window. The background is a drag handle. */
 export default function MiniApp() {
@@ -21,13 +24,23 @@ export default function MiniApp() {
     };
   }, []);
 
-  // The rating prompt disappears by itself after 60 s (counts as skipped).
-  const pending = state?.pending_rating ?? null;
+  // When a focus block ends, compute its score from the tracked data (no
+  // self-rating) and show it for a few seconds.
+  const { config } = useScoreSettings();
+  const [result, setResult] = useState<{ n: number; score: ScoreBreakdown } | null>(null);
+  const lastFocus = state?.last_focus_phase ?? null;
   useEffect(() => {
-    if (pending === null) return;
-    const id = setTimeout(() => timer.rate(pending, null), RATING_TIMEOUT_MS);
-    return () => clearTimeout(id);
-  }, [pending]);
+    if (lastFocus === null || !state) return;
+    let hide: ReturnType<typeof setTimeout>;
+    getSession(state.session_id).then((d) => {
+      const blocks = blockScores(d, config);
+      const i = blocks.findIndex((b) => b.phase.id === lastFocus);
+      if (i < 0) return;
+      setResult({ n: i + 1, score: blocks[i].score });
+      hide = setTimeout(() => setResult(null), BLOCK_SCORE_MS);
+    });
+    return () => clearTimeout(hide);
+  }, [lastFocus]);
 
   if (!state) return <div className="h-screen bg-page" data-tauri-drag-region />;
 
@@ -59,24 +72,24 @@ export default function MiniApp() {
         )}
       </div>
 
-      {pending !== null ? (
-        <div className="flex flex-1 flex-col items-center justify-center">
-          <p className="label">How focused were you?</p>
-          <div className="mt-2.5 flex items-center gap-1">
-            {[1, 2, 3, 4, 5].map((r) => (
-              <button
-                key={r}
-                onClick={() => timer.rate(pending, r)}
-                className="h-8 w-8 rounded-[3px] border border-line font-mono text-[13px] transition-colors hover:border-accent hover:bg-accent hover:text-accent-ink"
-              >
-                {r}
-              </button>
-            ))}
-            <button onClick={() => timer.rate(pending, null)} className="label ml-1.5 px-1 hover:text-fg">
-              Skip
-            </button>
+      {result ? (
+        <button onClick={() => setResult(null)} className="flex flex-1 items-center justify-center gap-4" title="Measured from your activity. Click to hide.">
+          <div className="text-left">
+            <div className="label">Block {String(result.n).padStart(2, "0")} · measured</div>
+            <div className="mt-1 font-mono text-[38px] font-medium leading-none tabular-nums">
+              {result.score.score ?? "—"}
+              <span className="ml-1 text-[13px] text-muted">/100</span>
+            </div>
           </div>
-        </div>
+          <div className="grid grid-cols-[auto_auto] gap-x-2 font-mono text-[11px] tabular-nums">
+            <span className="text-muted">LEARN</span>
+            <span>{result.score.learning}</span>
+            <span className="text-muted">SWITCH</span>
+            <span>{result.score.switches}</span>
+            <span className="text-muted">BLOCKS</span>
+            <span>{result.score.blocks}</span>
+          </div>
+        </button>
       ) : (
         <div data-tauri-drag-region className="flex flex-1 items-center justify-center font-mono text-[44px] font-medium tabular-nums tracking-tight">
           {state.kind === "waiting" && <span className="text-[24px] text-muted">+</span>}

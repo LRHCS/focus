@@ -71,8 +71,9 @@ struct Session {
     task_label: Option<String>,
     phase: Phase,
     focus_blocks_done: i64,
-    /// Id of a finished focus phase that still waits for its 1–5 self-rating.
-    pending_rating: Option<i64>,
+    /// The most recently finished focus block. The mini timer shows its
+    /// measured score (computed from the tracked data, not self-rated).
+    last_focus_phase: Option<i64>,
 }
 
 /// What `tick` noticed, so the caller can notify the user.
@@ -98,7 +99,7 @@ pub struct Snapshot {
     /// Remaining time at the moment of the snapshot (frozen while paused).
     pub remaining_ms: Option<i64>,
     pub focus_blocks_done: i64,
-    pub pending_rating: Option<i64>,
+    pub last_focus_phase: Option<i64>,
 }
 
 /// The timer. `session` is `None` when no study session is running.
@@ -144,7 +145,7 @@ impl Timer {
                 paused_since: None,
             },
             focus_blocks_done: 0,
-            pending_rating: None,
+            last_focus_phase: None,
         });
         Ok(())
     }
@@ -166,7 +167,7 @@ impl Timer {
                 let finished = s.phase.id;
                 switch_to(conn, s, PhaseKind::Break, end, true)?;
                 s.focus_blocks_done += 1;
-                s.pending_rating = Some(finished);
+                s.last_focus_phase = Some(finished);
                 Ok(Some(Transition::FocusDone))
             }
             PhaseKind::Break => {
@@ -204,18 +205,6 @@ impl Timer {
         }
     }
 
-    /// Store (Some) or skip (None) the self-rating for a finished focus block.
-    pub fn rate(&mut self, conn: &Connection, phase_id: i64, rating: Option<i64>) -> rusqlite::Result<()> {
-        let Some(s) = self.session.as_mut() else { return Ok(()) };
-        if s.pending_rating == Some(phase_id) {
-            if let Some(r) = rating {
-                db::set_rating(conn, phase_id, r.clamp(1, 5))?;
-            }
-            s.pending_rating = None;
-        }
-        Ok(())
-    }
-
     /// End the session. Returns its id so the UI can open the report.
     pub fn end(&mut self, conn: &Connection, now: i64) -> rusqlite::Result<Option<i64>> {
         let Some(s) = self.session.take() else { return Ok(None) };
@@ -241,7 +230,7 @@ impl Timer {
             paused,
             remaining_ms: ends_at.map(|e| (e - now).max(0)),
             focus_blocks_done: s.focus_blocks_done,
-            pending_rating: s.pending_rating,
+            last_focus_phase: s.last_focus_phase,
         })
     }
 }
@@ -336,17 +325,18 @@ mod tests {
     }
 
     #[test]
-    fn rating_is_saved_once_for_the_finished_block() {
+    fn the_last_finished_focus_block_is_remembered() {
         let (conn, mut t) = setup();
         t.start(&conn, T0, 25, 5, None).unwrap();
+        assert_eq!(t.snapshot(T0).unwrap().last_focus_phase, None);
         t.tick(&conn, T0 + 25 * MIN).unwrap();
-        let pending = t.snapshot(T0 + 25 * MIN).unwrap().pending_rating.unwrap();
-
-        t.rate(&conn, pending, Some(4)).unwrap();
-        t.rate(&conn, pending, Some(1)).unwrap(); // second answer is ignored
-
-        assert_eq!(t.snapshot(T0 + 26 * MIN).unwrap().pending_rating, None);
-        assert_eq!(db::get_session(&conn, 1).unwrap().phases[0].self_rating, Some(4));
+        let first = t.snapshot(T0 + 25 * MIN).unwrap().last_focus_phase;
+        assert_eq!(first, Some(1), "phase 1 was the focus block that just ended");
+        // Still known during the break; replaced when the next block ends.
+        t.tick(&conn, T0 + 30 * MIN).unwrap();
+        t.start_focus(&conn, T0 + 31 * MIN).unwrap();
+        t.tick(&conn, T0 + 56 * MIN).unwrap();
+        assert_ne!(t.snapshot(T0 + 56 * MIN).unwrap().last_focus_phase, first);
     }
 
     #[test]

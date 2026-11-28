@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight } from "lucide-react";
 import { CategoryBar, Offenders, ScorePanel, scoreDetail, Timeline, TopList } from "../components/charts";
 import { Button, categoryColor, PageHeader, Panel, Readout, Section, UnclassifiedList } from "../components/ui";
 import { summarize as summarizeBundles } from "../lib/aggregate";
+import { blockScores } from "../lib/score";
 import { getSession, summarize, type SessionDetail } from "../lib/session";
 import { useScoreSettings } from "../lib/settings";
 
@@ -49,16 +50,15 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
           <Readout label="Focus time" value={min(phases.focusMs)} unit="min" sub={`${min(phases.breakMs)} min breaks`} />
           <Readout label="Focus blocks" value={phases.focusBlocksCompleted} sub={`${phases.focusBlocksStarted} started`} />
           <Readout label="Longest stretch" value={min(score.longestLearningMs)} unit="min" sub="uninterrupted Learning" />
-          <Readout
-            label="Self-rating"
-            value={phases.avgRating === null ? "—" : phases.avgRating.toFixed(1)}
-            unit={phases.avgRating === null ? undefined : "/ 5"}
-            sub={phases.ratings.length ? phases.ratings.join(" · ") : "no ratings"}
-          />
+          <Readout label="Switches / h" value={score.switchesPerHour.toFixed(1)} sub={`${score.switchCount} switches`} />
         </div>
       </Panel>
 
       <div className="mt-12">
+        <Section title="Focus blocks · measured score each" description="Every block scored on its own from what you actually did — no self-rating.">
+          <BlockList items={blockScores(detail, config)} />
+        </Section>
+
         <Section title="Timeline">
           <Timeline phases={detail.phases} events={detail.events} />
         </Section>
@@ -117,5 +117,32 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
         </section>
       </div>
     </>
+  );
+}
+
+function BlockList({ items }: { items: ReturnType<typeof blockScores> }) {
+  const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (items.length === 0) return <p className="text-[13px] text-muted">No focus blocks.</p>;
+  return (
+    <ul className="divide-y divide-line border-y border-line">
+      {items.map(({ phase, score }, i) => (
+        <li key={phase.id} className="flex h-10 items-center gap-4 px-1 text-[12.5px]">
+          <span className="label w-8">#{String(i + 1).padStart(2, "0")}</span>
+          <span className="w-28 font-mono tabular-nums text-muted">
+            {time(phase.started_at)}–{phase.ended_at ? time(phase.ended_at) : "…"}
+          </span>
+          <span className="flex flex-1 items-center">
+            <span className="h-1 w-full rounded-full bg-line">
+              <span className="block h-full rounded-full bg-accent" style={{ width: `${score.score ?? 0}%` }} />
+            </span>
+          </span>
+          <span className="w-44 text-right font-mono text-[11px] tabular-nums text-muted">
+            L {score.learning} · S {score.switches} · B {score.blocks}
+          </span>
+          <span className="w-10 text-right font-mono text-[14px] tabular-nums">{score.score ?? "—"}</span>
+          {!phase.completed && <span className="label text-faint">cut short</span>}
+        </li>
+      ))}
+    </ul>
   );
 }

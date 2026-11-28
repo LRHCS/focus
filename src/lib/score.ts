@@ -156,6 +156,24 @@ export function sessionScore(input: ScoreInput, cfg: ScoreConfig = DEFAULT_SCORE
   };
 }
 
+/** Measured score of each focus block on its own, in time order. */
+export function blockScores(input: ScoreInput, cfg: ScoreConfig = DEFAULT_SCORE_CONFIG): { phase: PhaseRow; score: ScoreBreakdown }[] {
+  return input.phases
+    .filter((p) => p.kind === "focus")
+    .sort((a, b) => a.started_at - b.started_at)
+    .map((phase) => ({
+      phase,
+      score: sessionScore(
+        {
+          phases: [phase],
+          events: input.events.filter((e) => e.phase_id === phase.id),
+          blocks: input.blocks.filter((b) => b.phase_id === phase.id),
+        },
+        cfg,
+      ),
+    }));
+}
+
 /** Average of several sessions' scores, weighted by their focus time. */
 export function weightedScore(parts: ScoreBreakdown[]): number | null {
   const scored = parts.filter((p) => p.score !== null);

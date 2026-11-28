@@ -69,8 +69,6 @@ export type Summary = {
   returned: number;
   overrode: number;
   longestLearningMs: number;
-  avgRating: number | null;
-  ratings: number[];
   /** Time per category during focus phases (idle included). */
   categoryMs: Record<Category, number>;
   topApps: TargetTime[];
@@ -107,7 +105,6 @@ export function summarize(list: SessionBundle[], cfg: ScoreConfig = DEFAULT_SCOR
   const perSession = list.map((bundle) => ({ bundle, score: sessionScore(bundle, cfg) }));
   const scores = perSession.map((p) => p.score);
   const phaseSummaries = list.map((b) => summarizePhases(b.phases));
-  const ratings = phaseSummaries.flatMap((s) => s.ratings);
   const focusMs = scores.reduce((s, p) => s + p.focusMs, 0);
   const switchCount = scores.reduce((s, p) => s + p.switchCount, 0);
 
@@ -144,8 +141,6 @@ export function summarize(list: SessionBundle[], cfg: ScoreConfig = DEFAULT_SCOR
     returned: scores.reduce((s, p) => s + p.returned, 0),
     overrode: scores.reduce((s, p) => s + p.overrode, 0),
     longestLearningMs: Math.max(0, ...scores.map((p) => p.longestLearningMs)),
-    avgRating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : null,
-    ratings,
     categoryMs,
     topApps: targets.filter((t) => t.kind === "app").slice(0, 10),
     topSites: targets.filter((t) => t.kind === "site").slice(0, 10),

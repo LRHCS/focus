@@ -8,7 +8,6 @@ const phase = (p: Partial<PhaseRow> & Pick<PhaseRow, "kind" | "started_at" | "en
   session_id: 1,
   paused_ms: 0,
   completed: true,
-  self_rating: null,
   ...p,
 });
 
@@ -24,10 +23,10 @@ describe("activeMs", () => {
 describe("summarize", () => {
   it("adds up a session with an early-ended last block", () => {
     const s = summarize([
-      phase({ kind: "focus", started_at: 0, ended_at: 25 * MIN, self_rating: 4 }),
+      phase({ kind: "focus", started_at: 0, ended_at: 25 * MIN }),
       phase({ kind: "break", started_at: 25 * MIN, ended_at: 30 * MIN }),
       phase({ kind: "waiting", started_at: 30 * MIN, ended_at: 33 * MIN }),
-      phase({ kind: "focus", started_at: 33 * MIN, ended_at: 58 * MIN, self_rating: 2 }),
+      phase({ kind: "focus", started_at: 33 * MIN, ended_at: 58 * MIN }),
       phase({ kind: "break", started_at: 58 * MIN, ended_at: 60 * MIN, completed: false }), // skipped
       phase({ kind: "focus", started_at: 60 * MIN, ended_at: 70 * MIN, completed: false, paused_ms: 2 * MIN }), // ended early
     ]);
@@ -37,13 +36,8 @@ describe("summarize", () => {
     expect(s.pausedMs).toBe(2 * MIN);
     expect(s.focusBlocksCompleted).toBe(2);
     expect(s.focusBlocksStarted).toBe(3);
-    expect(s.ratings).toEqual([4, 2]);
-    expect(s.avgRating).toBe(3);
   });
 
-  it("has no average rating without ratings", () => {
-    expect(summarize([]).avgRating).toBeNull();
-  });
 });
 
 describe("formatDuration", () => {

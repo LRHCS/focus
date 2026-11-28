@@ -17,7 +17,8 @@ export type TimerState = {
   paused: boolean;
   remaining_ms: number | null;
   focus_blocks_done: number;
-  pending_rating: number | null;
+  /** Most recently finished focus block (its measured score is shown). */
+  last_focus_phase: number | null;
 } | null;
 
 export const PHASE_COLOR: Record<PhaseKind, string> = {
@@ -85,6 +86,5 @@ export const timer = {
   pause: () => invoke("pause_timer"),
   resume: () => invoke("resume_timer"),
   startFocus: () => invoke("start_focus"),
-  rate: (phaseId: number, rating: number | null) => invoke("rate_focus", { phaseId, rating }),
   end: () => invoke("end_session"),
 };

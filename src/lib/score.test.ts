@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countSwitches, DEFAULT_SCORE_CONFIG, longestLearning, sessionScore, weightedScore, type ScoreInput } from "./score";
+import { blockScores, countSwitches, DEFAULT_SCORE_CONFIG, longestLearning, sessionScore, weightedScore, type ScoreInput } from "./score";
 import type { BlockRow, Category, EventRow, PhaseRow } from "./session";
 
 const S = 1000;
@@ -7,7 +7,7 @@ const MIN = 60_000;
 
 let id = 1;
 function phase(kind: PhaseRow["kind"], start: number, end: number, paused = 0): PhaseRow {
-  return { id: id++, session_id: 1, kind, started_at: start, ended_at: end, paused_ms: paused, completed: true, self_rating: null };
+  return { id: id++, session_id: 1, kind, started_at: start, ended_at: end, paused_ms: paused, completed: true };
 }
 function ev(p: PhaseRow, start: number, end: number, app: string, category: Category, domain: string | null = null): EventRow {
   return { id: id++, session_id: 1, phase_id: p.id, started_at: start, ended_at: end, app, title: null, domain, category };
@@ -153,6 +153,25 @@ describe("longestLearning", () => {
       ev(p, 25 * MIN, 32 * MIN, "Code.exe", "learning"), // after a pause
     ];
     expect(longestLearning(events, debounce)).toBe(10 * MIN);
+  });
+});
+
+describe("blockScores", () => {
+  it("scores each focus block from its own data only", () => {
+    const f1 = phase("focus", 0, 25 * MIN);
+    const br = phase("break", 25 * MIN, 30 * MIN);
+    const f2 = phase("focus", 30 * MIN, 55 * MIN);
+    const r = blockScores({
+      phases: [f2, br, f1], // any order in, time order out
+      events: [
+        ev(f1, 0, 25 * MIN, "Code.exe", "learning"),
+        ev(br, 25 * MIN, 30 * MIN, "chrome.exe", "distraction", "youtube.com"),
+        ev(f2, 30 * MIN, 55 * MIN, "notes.exe", "neutral"),
+      ],
+      blocks: [block(f2, "overrode")],
+    });
+    expect(r.map((b) => b.phase.id)).toEqual([f1.id, f2.id]);
+    expect(r.map((b) => b.score.score)).toEqual([100, Math.round((60 * 0 + 25 * 100 + 15 * 75) / 100)]);
   });
 });
 

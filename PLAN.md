@@ -27,7 +27,7 @@ Install it from https://visualstudio.microsoft.com/visual-cpp-build-tools/, tick
 | Timer | Auto-advance | Breaks start automatically; the next focus block waits for a click in the mini window. |
 | Timer | Mini window | Visible for the whole session (focus = red, break = green, paused = grey). Closes when the session ends. |
 | Timer | End of session | Main window comes back and opens the **Session Report** (§6). |
-| Timer | Self-rating | 1–5 prompt in the mini window after each focus block. Skippable, disappears after 60 s. |
+| Timer | Block score | ~~1–5 self-rating~~ (dropped Nov 28: you shouldn't rate yourself). When a focus block ends, the mini window shows that block's **measured** score for 10 s. |
 | Tracking | When | **Only during a study session** (focus + breaks). Nothing is recorded otherwise. |
 | Tracking | Idle | > 2 min without input = idle, **unless** the extension reports an audible tab or the foreground window is fullscreen (lectures). |
 | Tracking | Browser | **Chrome only.** Domain + page title are stored, never the full URL. Titles follow the "store titles" setting (default on). |
@@ -39,7 +39,7 @@ Install it from https://visualstudio.microsoft.com/visual-cpp-build-tools/, tick
 | Blocking | Site page | "Back to work" goes back in history, or closes the tab if there's no history. |
 | Blocking | Override | 5 min for that app/site, or until the focus phase ends, whichever comes first. |
 | Extension | Pairing | Fixed port `127.0.0.1:47821`. A random token is generated on first run; you copy it from Settings into the extension options once. |
-| Score | Formula | See §5. Idle counts as not-Learning. Self-rating is shown next to the score, never inside it. |
+| Score | Formula | See §5. Idle counts as not-Learning. Purely measured; there is no self-rating. |
 | Split | Rust vs TS | Rust: OS access, tracker, classifier, timer state, HTTP server, DB writes. **TypeScript: all aggregation and the focus score** (Vitest tests). |
 
 ### Defaults I picked for questions you skipped (change any of them)
@@ -93,7 +93,7 @@ Install it from https://visualstudio.microsoft.com/visual-cpp-build-tools/, tick
 ```sql
 study_sessions (id, started_at, ended_at, focus_min, break_min, task_label)
 phases         (id, session_id, kind 'focus'|'break'|'waiting', started_at, ended_at,
-                paused_ms, completed BOOL, self_rating NULL|1..5)
+                paused_ms, completed BOOL, self_rating — unused since Nov 28)
 events         (id, session_id, phase_id, started_at, ended_at,
                 app TEXT, title TEXT NULL, domain TEXT NULL,
                 category 'learning'|'neutral'|'distraction'|'idle')
@@ -158,7 +158,7 @@ All constants (60/h, 10, 25, 5 s, weights) live in Settings. The UI shows L, S a
 
 ## 5b. Insights engine (TypeScript, `src/lib/insights/`)
 
-Goal: after each session, and on the dashboard, tell you **why** a session went well or badly and **what to try next**, using every piece of data the app records: events (app, domain, title, category, idle), phases (lengths, pauses, waiting gaps, ratings, time of day), block events, task labels, and your own history.
+Goal: after each session, and on the dashboard, tell you **why** a session went well or badly and **what to try next**, using every piece of data the app records: events (app, domain, title, category, idle), phases (lengths, pauses, waiting gaps, time of day), block events, task labels, and your own history.
 
 Everything is computed locally with plain, deterministic rules. No AI and no cloud. Each insight is a pure function `(data, baseline) → Insight | null` with its own Vitest tests. It returns `null` when there isn't enough data, so you never see an insight built on 2 data points.
 
@@ -174,7 +174,7 @@ Every insight card shows: **headline** → **evidence** (the exact numbers) → 
 | **Deep-work stretches** | "3 stretches ≥ 15 min, longest 34 min in VS Code" | Learning runs |
 | **Where Learning time went** | "VS Code 42 min · LeetCode 18 · Notion 9" (split by task label) | events × category |
 | **Break discipline** | "Breaks ran 6 min over on average, mostly YouTube" | waiting phases + break events |
-| **Self-rating vs measured** | "You rated block 3 a 4/5, but measured Learning was 55 %" | ratings vs L per block |
+| **Block score trend** | "Blocks 1–2 scored 90+, block 4 dropped to 58 (mostly YouTube)" | measured score per block |
 | **Idle / pauses** | "7 min idle in focus, mostly in block 4" | idle events, paused_ms |
 | **Fatigue** | "Blocks 1–3 average 88, block 4+ average 64" | score per block index |
 | **vs your baseline** | "Better than 78 % of your last 30 sessions" | history |
@@ -189,7 +189,7 @@ Every insight card shows: **headline** → **evidence** (the exact numbers) → 
 | **Recurring triggers & time sinks** | top 5 over 30 days, with trend arrows |
 | **Task comparison** | "LeetCode sessions score 85, Analysis II sessions 62" |
 | **Override trend** | overrides per focus hour, this week vs last |
-| **Rating calibration** | whether your self-ratings over- or underestimate the measured score |
+| **Weakest component** | which of Learning share / switches / blocks costs you the most points, with its trend |
 | **Weekly summary** | focus time, score, best/worst day vs previous week |
 | **Streaks & personal bests** | days in a row with ≥ 1 session, longest deep-work stretch ever |
 
@@ -200,9 +200,9 @@ All thresholds (bin size, minimum sample sizes, baseline window) are constants i
 ## 6. Screens
 
 - **Start session** (main window): focus/break minutes (presets 25/5, 50/10, 90/15, custom), optional task label → Start. The main window then hides to the tray.
-- **Mini window:** countdown, phase colour, task label, pause/resume, skip-break, **End session**. Rating prompt after each focus block.
+- **Mini window:** countdown, phase colour, task label, pause/resume, skip-break, **End session**. Measured block score shown for 10 s after each focus block.
 - **Overlay:** "This is a distraction. Back to work?", showing the app name. [Back to work] minimises it. [Override] is greyed out with a 10 s countdown, then lasts 5 min.
-- **Session Report** (opens after you end a session): score + L/S/B breakdown, focus time, number of focus blocks, category timeline, top apps/sites, block attempts (returned vs overrode, worst offenders), switches/h, longest Learning stretch, average self-rating, and the **per-session insight cards** (§5b) at the top. Any unclassified app/site has **[Learning] [Neutral] [Distraction]** buttons for one-click classification.
+- **Session Report** (opens after you end a session): score + L/S/B breakdown, focus time, number of focus blocks, category timeline, top apps/sites, block attempts (returned vs overrode, worst offenders), switches/h, longest Learning stretch, measured score per focus block, and the **per-session insight cards** (§5b) at the top. Any unclassified app/site has **[Learning] [Neutral] [Distraction]** buttons for one-click classification.
 - **Today:** the same widgets, aggregated over all of today's sessions, with session bands on the timeline.
 - **History:** 7 / 30 days, trend charts for focus time, score and focus blocks (Recharts). A list of past sessions, each opening its Session Report.
 - **Insights:** the cross-session insight cards (§5b), with a 7 / 30 / all-time switch.
@@ -218,7 +218,7 @@ Each one ends with: run it → verify → `git commit` → I tell you what to te
 | # | Milestone | Done when |
 |---|---|---|
 | 1 | **Scaffold:** Tauri v2 + React + TS + Tailwind + Vitest, rusqlite with migrations, tray icon with menu (Open / Quit), git init | `npm run tauri dev` opens a window, the DB file exists with the tables, the tray menu works |
-| 2 | **Timer + mini window:** Rust state machine, start screen, mini window (drag, position remembered), notifications + sound, global hotkey, self-rating, phases written to DB, stub Session Report | A full focus → break → focus → End cycle works with 1-min durations; rows are in `phases` |
+| 2 | **Timer + mini window:** Rust state machine, start screen, mini window (drag, position remembered), notifications + sound, global hotkey, phases written to DB, stub Session Report | A full focus → break → focus → End cycle works with 1-min durations; rows are in `phases` |
 | 3 | **Tracker:** foreground process/title every 2 s, idle + fullscreen detection, event merging, titles setting; runs only during sessions | Switching between VS Code / Explorer / idle during a session produces correct merged rows |
 | 4 | **Server + extension (tracking only):** axum server + token, MV3 extension with options page (token), tab reporting incl. audible, grey badge when offline | Chrome browsing during a session shows domains in `events` instead of Chrome window titles |
 | 5 | **Rules + settings UI:** classifier (+ cargo tests), seed rules, rules CRUD page, settings page, reclassify updates past events | Changing a rule changes the category of new and existing events |

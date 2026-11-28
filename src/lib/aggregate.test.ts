@@ -9,7 +9,7 @@ let id = 1;
 function bundle(start: number, focusMin: number, events: [string, Category, string | null, number][] = [], blocks: BlockRow["outcome"][] = []): SessionBundle {
   const sid = id++;
   const session: SessionRow = { id: sid, started_at: start, ended_at: start + focusMin * MIN, focus_min: 25, break_min: 5, task_label: null };
-  const p: PhaseRow = { id: id++, session_id: sid, kind: "focus", started_at: start, ended_at: start + focusMin * MIN, paused_ms: 0, completed: true, self_rating: 4 };
+  const p: PhaseRow = { id: id++, session_id: sid, kind: "focus", started_at: start, ended_at: start + focusMin * MIN, paused_ms: 0, completed: true };
   let t = start;
   const evs: EventRow[] = events.map(([app, category, domain, min]) => {
     const e = { id: id++, session_id: sid, phase_id: p.id, started_at: t, ended_at: t + min * MIN, app, title: null, domain, category };
@@ -79,7 +79,6 @@ describe("summarize", () => {
     expect(s.categoryMs).toEqual({ learning: 25 * MIN, neutral: 0, distraction: 2 * MIN, idle: 3 * MIN });
     expect(s.worstOffenders).toEqual([{ target: "steam.exe", kind: "app", count: 3, overrode: 1 }]);
     expect(s.returned).toBe(2);
-    expect(s.avgRating).toBe(4);
   });
 
   it("weights the day score by focus time", () => {
