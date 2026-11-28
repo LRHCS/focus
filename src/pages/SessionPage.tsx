@@ -54,7 +54,8 @@ function StartSession() {
     <>
       <PageHeader index="01" section="Session" title={greeting()} description="Set the clock, name what you're working on, and go." />
 
-      <div className="grid grid-cols-[300px_1fr] items-center gap-12">
+      {/* Clock on top; timing on the left, tasks and label on the right; Start below both. */}
+      <div className="mx-auto flex max-w-3xl flex-col items-center gap-10">
         <Dial progress={0} color="var(--ph-focus)">
           <span className="label">Ready</span>
           <span className="mt-2 font-mono text-[56px] font-medium leading-none tabular-nums tracking-tight">
@@ -63,53 +64,57 @@ function StartSession() {
           <span className="mt-3 font-mono text-[12px] text-muted">+ {breakMin} min break</span>
         </Dial>
 
-        <div className="flex max-w-sm flex-col gap-6">
-          <Field label="Preset">
-            <Segmented
-              options={PRESETS.map((p) => ({ value: p, label: p.replace("/", " / ") }))}
-              value={preset}
-              onChange={(p) => {
-                const [f, b] = p.split("/").map(Number);
-                setFocusMin(f);
-                setBreakMin(b);
-              }}
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Focus">
-              <MinutesInput value={focusMin} max={180} onChange={setFocusMin} />
+        <div className="grid w-full grid-cols-2 items-start gap-10">
+          <div className="flex flex-col gap-6">
+            <Field label="Preset">
+              <Segmented
+                options={PRESETS.map((p) => ({ value: p, label: p.replace("/", " / ") }))}
+                value={preset}
+                onChange={(p) => {
+                  const [f, b] = p.split("/").map(Number);
+                  setFocusMin(f);
+                  setBreakMin(b);
+                }}
+              />
             </Field>
-            <Field label="Break">
-              <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Focus">
+                <MinutesInput value={focusMin} max={180} onChange={setFocusMin} />
+              </Field>
+              <Field label="Break">
+                <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
+              </Field>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-6">
+            {cfg && (
+              <Field label="Notion tasks" hint="Optional. Worked on in this order; tick each off with ✓ Done.">
+                <div className="flex flex-col gap-2">
+                  <QueueEditor items={queue} onChange={setQueue} />
+                  <TaskPicker cfg={cfg} exclude={queue.map((t) => t.page_id)} onPick={(t) => setQueue([...queue, t])} />
+                </div>
+              </Field>
+            )}
+            <Field label={cfg ? "Label" : "Task"} hint={cfg ? "Optional. Defaults to the first task." : "Optional. Shown in the timer and the report. Connect Notion in Settings to pick tasks."}>
+              <TextInput
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && start()}
+                placeholder="Analysis II – sheet 7"
+              />
             </Field>
           </div>
-          {cfg && (
-            <Field label="Notion tasks" hint="Optional. Worked on in this order; tick each off with ✓ Done.">
-              <div className="flex flex-col gap-2">
-                <QueueEditor items={queue} onChange={setQueue} />
-                <TaskPicker cfg={cfg} exclude={queue.map((t) => t.page_id)} onPick={(t) => setQueue([...queue, t])} />
-              </div>
-            </Field>
-          )}
-          <Field label={cfg ? "Label" : "Task"} hint={cfg ? "Optional. Defaults to the first task." : "Optional. Shown in the timer and the report. Connect Notion in Settings to pick tasks."}>
-            <TextInput
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && start()}
-              placeholder="Analysis II – sheet 7"
-            />
-          </Field>
+        </div>
 
-          {error && <p className="text-[13px] text-danger">{error}</p>}
-
-          <div>
-            <Button variant="primary" size="lg" icon={Play} onClick={start} className="w-full">
-              Start focus
-            </Button>
-            <p className="mt-3 flex items-center justify-center gap-2 text-[12px] text-faint">
-              <Kbd>{hotkey}</Kbd> shows / hides the timer
-            </p>
-          </div>
+        <div className="w-full max-w-sm">
+          {error && <p className="mb-3 text-center text-[13px] text-danger">{error}</p>}
+          <Button variant="primary" size="lg" icon={Play} onClick={start} className="w-full">
+            Start focus
+          </Button>
+          <p className="mt-3 flex items-center justify-center gap-2 text-[12px] text-faint">
+            <Kbd>{hotkey}</Kbd> shows / hides the timer
+          </p>
         </div>
       </div>
     </>
