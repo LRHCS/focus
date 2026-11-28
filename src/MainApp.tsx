@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { BarChart3, CalendarDays, Lightbulb, Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, Users, X, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, Lightbulb, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Timer, Users, type LucideIcon } from "lucide-react";
 import { ConfirmProvider, Kbd } from "./components/ui";
+import { TitleBar } from "./components/TitleBar";
 import { updateAppIcon } from "./lib/appIcon";
 import { useAccent, useIconStyle } from "./lib/theme";
 import { syncPending } from "./lib/tasks";
@@ -21,6 +21,7 @@ import SettingsPage from "./pages/SettingsPage";
 const SOCIAL = import.meta.env.VITE_SOCIAL === "1";
 const FriendsPage = SOCIAL ? lazy(() => import("./pages/FriendsPage")) : null;
 const SocialSync = SOCIAL ? lazy(() => import("./lib/social/Sync")) : null;
+const AuthGate = SOCIAL ? lazy(() => import("./components/social/AuthGate")) : null;
 
 type Page = "session" | "today" | "history" | "insights" | "friends" | "rules" | "settings";
 const PAGES: { id: Page; label: string; icon: LucideIcon }[] = [
@@ -108,6 +109,46 @@ export default function MainApp() {
     setReportId(null);
   };
 
+  const app = (
+    <div className="flex h-full">
+      <Sidebar
+        page={reportId === null ? page : null}
+        onNavigate={go}
+        timer={state}
+        collapsed={collapsed}
+        onToggle={() => setCollapsed(!collapsed)}
+      />
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <div className="lab-grid pointer-events-none absolute inset-0" />
+        <TitleBar />
+        {/* `key` remounts the scroll area on navigation, so every page starts at the top. */}
+        <main key={`${page}-${reportId}`} className="relative flex-1 overflow-y-auto">
+          <div className="rise mx-auto max-w-[820px] px-12 pb-24 pt-4">
+            {reportId !== null ? (
+              <SessionReport id={reportId} onClose={() => setReportId(null)} />
+            ) : page === "session" ? (
+              <SessionPage state={state} />
+            ) : page === "today" ? (
+              <TodayPage onOpenReport={setReportId} onStart={() => go("session")} />
+            ) : page === "history" ? (
+              <HistoryPage onOpenReport={setReportId} onStart={() => go("session")} />
+            ) : page === "insights" ? (
+              <InsightsPage onStart={() => go("session")} />
+            ) : page === "friends" && FriendsPage ? (
+              <Suspense fallback={null}>
+                <FriendsPage />
+              </Suspense>
+            ) : page === "rules" ? (
+              <RulesPage />
+            ) : (
+              <SettingsPage />
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+
   return (
     <ConfirmProvider>
       {SocialSync && (
@@ -124,43 +165,13 @@ export default function MainApp() {
           />
         </Suspense>
       )}
-      <div className="flex h-full">
-        <Sidebar
-          page={reportId === null ? page : null}
-          onNavigate={go}
-          timer={state}
-          collapsed={collapsed}
-          onToggle={() => setCollapsed(!collapsed)}
-        />
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          <div className="lab-grid pointer-events-none absolute inset-0" />
-          <TitleBar />
-          {/* `key` remounts the scroll area on navigation, so every page starts at the top. */}
-          <main key={`${page}-${reportId}`} className="relative flex-1 overflow-y-auto">
-            <div className="rise mx-auto max-w-[820px] px-12 pb-24 pt-4">
-              {reportId !== null ? (
-                <SessionReport id={reportId} onClose={() => setReportId(null)} />
-              ) : page === "session" ? (
-                <SessionPage state={state} />
-              ) : page === "today" ? (
-                <TodayPage onOpenReport={setReportId} onStart={() => go("session")} />
-              ) : page === "history" ? (
-                <HistoryPage onOpenReport={setReportId} onStart={() => go("session")} />
-              ) : page === "insights" ? (
-                <InsightsPage onStart={() => go("session")} />
-              ) : page === "friends" && FriendsPage ? (
-                <Suspense fallback={null}>
-                  <FriendsPage />
-                </Suspense>
-              ) : page === "rules" ? (
-                <RulesPage />
-              ) : (
-                <SettingsPage />
-              )}
-            </div>
-          </main>
-        </div>
-      </div>
+      {AuthGate ? (
+        <Suspense fallback={null}>
+          <AuthGate>{app}</AuthGate>
+        </Suspense>
+      ) : (
+        app
+      )}
     </ConfirmProvider>
   );
 }
@@ -262,39 +273,5 @@ function RunningBadge({ state, collapsed, onClick }: { state: NonNullable<TimerS
       </div>
       <div className="mt-1 font-mono text-[20px] font-medium tabular-nums">{clock}</div>
     </button>
-  );
-}
-
-/** Replaces the Windows title bar: drag area + minimise / maximise / close. */
-function TitleBar() {
-  const win = getCurrentWindow();
-  const [maximized, setMaximized] = useState(false);
-
-  useEffect(() => {
-    win.isMaximized().then(setMaximized);
-    const unlisten = win.onResized(() => win.isMaximized().then(setMaximized));
-    return () => {
-      unlisten.then((f) => f());
-    };
-  }, []);
-
-  const btn = "flex h-10 w-11 items-center justify-center text-faint transition-colors hover:bg-hover hover:text-fg";
-  return (
-    <div data-tauri-drag-region className="relative z-10 flex h-10 shrink-0 justify-end">
-      <button className={btn} onClick={() => win.minimize()} aria-label="Minimise">
-        <Minus size={15} strokeWidth={1.5} />
-      </button>
-      <button className={btn} onClick={() => win.toggleMaximize()} aria-label={maximized ? "Restore" : "Maximise"}>
-        {maximized ? <Copy size={12} strokeWidth={1.5} className="-scale-x-100" /> : <Square size={11} strokeWidth={1.5} />}
-      </button>
-      {/* Close only hides the window; the app keeps running in the tray. */}
-      <button
-        className="flex h-10 w-11 items-center justify-center text-faint transition-colors hover:bg-[#e81123] hover:text-white"
-        onClick={() => win.close()}
-        aria-label="Close to tray"
-      >
-        <X size={16} strokeWidth={1.5} />
-      </button>
-    </div>
   );
 }

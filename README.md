@@ -88,7 +88,7 @@ There are two installers:
 | Installer | What it is |
 |---|---|
 | `Focus_<version>_x64_en-US.msi` | Everything above. Offline apart from Notion; contains no login or social code at all. |
-| `Focus Social_<version>_x64_en-US.msi` | The same, plus a **Friends** page: sign in, add friends, this week's ranking, who's studying now. |
+| `Focus Social_<version>_x64_en-US.msi` | The same, but it opens on a **sign-in screen** (Google, GitHub, Notion or email) until you're signed in and have a username. Adds a **Friends** page: add friends, this week's ranking, who's studying now. Signing out (Friends page) brings the sign-in screen back. |
 
 Both use the same data folder, so switching keeps your history. They share one installer identity (`upgradeCode` in both Tauri configs): installing one removes the other, so only one Focus is ever installed and running.
 
