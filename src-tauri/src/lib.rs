@@ -447,10 +447,20 @@ struct RgbaIcon {
 
 impl RgbaIcon {
     fn into_image(self) -> Result<tauri::image::Image<'static>, String> {
-        if self.width == 0 || self.width > 512 || self.rgba.len() != (self.width * self.height * 4) as usize {
-            return Err("invalid icon size".into());
-        }
+        check_icon_size(self.width, self.height, self.rgba.len())?;
         Ok(tauri::image::Image::new_owned(self.rgba, self.width, self.height))
+    }
+}
+
+/// Both sides 1–512 px and exactly width × height × 4 bytes. Computed in usize
+/// with checked multiplication, so a huge size can't wrap around and pass.
+fn check_icon_size(width: u32, height: u32, bytes: usize) -> Result<(), String> {
+    let expected = (width as usize).checked_mul(height as usize).and_then(|p| p.checked_mul(4));
+    let sides_ok = (1..=512).contains(&width) && (1..=512).contains(&height);
+    if sides_ok && expected == Some(bytes) {
+        Ok(())
+    } else {
+        Err("invalid icon size".into())
     }
 }
 
@@ -925,6 +935,17 @@ mod tests {
         assert!(check_setting("accent_color", Some(&json!("#C6F432"))).is_ok());
         assert!(check_setting("accent_color", Some(&json!("red"))).is_err());
         assert!(check_setting("accent_color", Some(&json!("#12345g"))).is_err());
+    }
+
+    #[test]
+    fn icon_sizes_are_checked() {
+        use super::check_icon_size;
+        assert!(check_icon_size(32, 32, 32 * 32 * 4).is_ok());
+        assert!(check_icon_size(32, 32, 32 * 32 * 4 - 1).is_err(), "wrong byte count");
+        assert!(check_icon_size(32, 0, 0).is_err(), "zero height");
+        assert!(check_icon_size(32, 600, 32 * 600 * 4).is_err(), "too tall");
+        // Would wrap to 0 in u32 arithmetic (65536 * 16384 * 4 = 2^32).
+        assert!(check_icon_size(65_536, 16_384, 0).is_err());
     }
 
     #[test]
