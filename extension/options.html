@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Focus companion – options</title>
+    <style>
+      body { font: 14px system-ui, sans-serif; max-width: 520px; margin: 40px auto; color: #0f172a; }
+      input { width: 100%; padding: 8px; font-family: monospace; box-sizing: border-box; }
+      button { margin-top: 10px; padding: 8px 16px; }
+      .muted { color: #64748b; }
+      #status { margin-top: 16px; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <h1>Focus companion</h1>
+    <p class="muted">
+      Paste the extension token from the Focus app (Settings → Chrome extension → Copy).
+      The extension only talks to the app on this PC (127.0.0.1) and only sends the site's
+      domain and tab title, never full URLs.
+    </p>
+    <label for="token">Token</label>
+    <input id="token" autocomplete="off" spellcheck="false" />
+    <button id="save">Save &amp; test</button>
+    <p id="status"></p>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

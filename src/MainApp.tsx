@@ -121,7 +121,63 @@ function Settings() {
           </span>
         </span>
       </label>
+      <ExtensionSettings />
     </section>
+  );
+}
+
+type ExtensionInfo = { token: string; port: number; last_report_at: number | null };
+
+/** Token for the Chrome extension + whether it's currently reporting. */
+function ExtensionSettings() {
+  const [info, setInfo] = useState<ExtensionInfo | null>(null);
+  const [shown, setShown] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const now = useNow(5000);
+
+  const load = () => invoke<ExtensionInfo>("get_extension_info").then(setInfo);
+  useEffect(() => {
+    load();
+  }, [now]); // refresh the "last report" status every 5 s
+
+  if (!info) return null;
+  const connected = info.last_report_at !== null && now - info.last_report_at < 75_000;
+  const copy = async () => {
+    await navigator.clipboard.writeText(info.token);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  const regenerate = async () => {
+    if (!confirm("Create a new token? You'll have to paste it into the extension again.")) return;
+    await invoke("regenerate_extension_token");
+    load();
+  };
+
+  return (
+    <div className="mt-5 border-t border-slate-800 pt-4 text-sm">
+      <h3 className="font-medium">Chrome extension</h3>
+      <p className="mt-1">
+        <span className={connected ? "text-emerald-400" : "text-slate-500"}>●</span>{" "}
+        {connected
+          ? `Connected · last report ${Math.round((now - info.last_report_at!) / 1000)} s ago`
+          : "Not connected"}
+      </p>
+      <div className="mt-2 flex items-center gap-2">
+        <code className="flex-1 truncate rounded bg-slate-800 px-2 py-1.5 font-mono text-xs">
+          {shown ? info.token : "•".repeat(32)}
+        </code>
+        <button onClick={() => setShown(!shown)} className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700">
+          {shown ? "Hide" : "Show"}
+        </button>
+        <button onClick={copy} className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700">
+          {copied ? "Copied" : "Copy"}
+        </button>
+        <button onClick={regenerate} className="rounded bg-slate-800 px-2 py-1 hover:bg-slate-700">
+          New token
+        </button>
+      </div>
+      <p className="mt-1 text-slate-500">Paste the token into the extension's options page (see README).</p>
+    </div>
   );
 }
 

@@ -1,4 +1,5 @@
 mod db;
+mod server;
 mod timer;
 mod tracker;
 mod win;
@@ -26,16 +27,21 @@ const BROWSER_ARGS: &str =
 /// No keyboard/mouse input for this long = idle (PLAN.md §1).
 const IDLE_AFTER_MS: i64 = 2 * 60_000;
 const TRACK_EVERY: Duration = Duration::from_secs(2);
+/// The extension reports on every tab change plus every 30 s; older reports are
+/// treated as "extension not connected".
+const BROWSER_FRESH_MS: i64 = 75_000;
 
 const MINI_W: f64 = 280.0;
 const MINI_H: f64 = 160.0;
 
 /// Shared app state. Tauri keeps one instance and hands it to commands.
 /// `Mutex` makes sure only one thread uses each part at a time.
-/// Lock order is always timer â†’ db, so two threads can never wait on each other.
+/// Lock order is always timer → db → browser, so two threads can never wait on each other.
 struct AppState {
     db: Mutex<Connection>,
     timer: Mutex<Timer>,
+    /// Latest report from the Chrome extension (None until it connects).
+    browser: Mutex<Option<server::BrowserTab>>,
 }
 
 fn now_ms() -> i64 {
@@ -88,7 +94,7 @@ fn open_mini(app: &AppHandle) -> tauri::Result<()> {
         .minimizable(false)
         .additional_browser_args(BROWSER_ARGS);
     if let Some(m) = app.primary_monitor()? {
-        // work_area = screen minus the taskbar, in physical pixels â†’ convert to logical.
+        // work_area = screen minus the taskbar, in physical pixels → convert to logical.
         let area = m.work_area();
         let scale = m.scale_factor();
         let x = (area.position.x as f64 + area.size.width as f64) / scale - MINI_W - 16.0;
@@ -126,7 +132,7 @@ fn notify_transition(app: &AppHandle, t: &Transition, break_min: i64) {
     let _ = app.emit("phase-changed", ()); // the mini window plays the sound
 }
 
-/// Background thread: advance the timer 4Ã— per second.
+/// Background thread: advance the timer 4× per second.
 fn spawn_ticker(app: AppHandle) {
     // `move ||` = closure that takes ownership of `app`, so it can live on another thread.
     std::thread::spawn(move || loop {
@@ -162,8 +168,17 @@ fn spawn_tracker(app: AppHandle) {
             };
             let Some(fg) = win::foreground() else { continue };
             let idle_ms = win::idle_ms();
-            // Fullscreen (e.g. a lecture video) is never idle, even without input.
-            let (sample, began_at) = if idle_ms >= IDLE_AFTER_MS && !fg.fullscreen {
+            // Latest extension report, if recent enough to trust.
+            let tab = state
+                .browser
+                .lock()
+                .unwrap()
+                .as_ref()
+                .filter(|t| now - t.received_at <= BROWSER_FRESH_MS)
+                .map(|t| t.report.clone());
+            let audible = tab.as_ref().is_some_and(|t| t.audible);
+            // Fullscreen or a tab playing sound (e.g. a lecture video) is never idle.
+            let (sample, began_at) = if idle_ms >= IDLE_AFTER_MS && !fg.fullscreen && !audible {
                 (tracker::Sample::idle(), now - idle_ms)
             } else {
                 // Not set yet → store titles (your chosen default). But if the
@@ -173,10 +188,16 @@ fn spawn_tracker(app: AppHandle) {
                     Ok(Some(v)) => v.as_bool().unwrap_or(false),
                     Err(_) => false,
                 };
+                // In Chrome, use the extension's domain + tab title instead of the
+                // window title. Without a fresh report, fall back to the window title.
+                let (domain, title) = match tab {
+                    Some(t) if fg.app.eq_ignore_ascii_case("chrome.exe") => (t.domain, t.title),
+                    _ => (None, fg.title),
+                };
                 let sample = tracker::Sample {
                     app: fg.app,
-                    title: if store_titles { Some(fg.title) } else { None },
-                    domain: None,                // milestone 4: from the Chrome extension
+                    title: if store_titles { Some(title) } else { None },
+                    domain,
                     category: "neutral".into(), // milestone 5: from the rules
                 };
                 (sample, now)
@@ -201,7 +222,7 @@ fn get_timer_state(state: State<AppState>) -> Option<timer::Snapshot> {
 #[tauri::command]
 async fn start_session(app: AppHandle, focus_min: i64, break_min: i64, task_label: Option<String>) -> Result<(), String> {
     if !(1..=180).contains(&focus_min) || !(1..=60).contains(&break_min) {
-        return Err("Focus must be 1â€“180 min and break 1â€“60 min.".into());
+        return Err("Focus must be 1–180 min and break 1–60 min.".into());
     }
     let label = task_label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
     with_timer(&app, |t, conn, now| t.start(conn, now, focus_min, break_min, label))?;
@@ -282,6 +303,29 @@ fn set_setting(state: State<AppState>, key: String, value: serde_json::Value) ->
     db::set_setting(&state.db.lock().unwrap(), &key, &value).map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+struct ExtensionInfo {
+    token: String,
+    port: u16,
+    /// When the extension last reported (Unix ms), None if never since app start.
+    last_report_at: Option<i64>,
+}
+
+#[tauri::command]
+fn get_extension_info(state: State<AppState>) -> Result<ExtensionInfo, String> {
+    let token = server::token(&state.db.lock().unwrap()).map_err(|e| e.to_string())?;
+    let last_report_at = state.browser.lock().unwrap().as_ref().map(|t| t.received_at);
+    Ok(ExtensionInfo { token, port: server::PORT, last_report_at })
+}
+
+/// New token; the extension must be given the new one.
+#[tauri::command]
+fn regenerate_extension_token(state: State<AppState>) -> Result<(), String> {
+    server::regenerate_token(&state.db.lock().unwrap()).map_err(|e| e.to_string())?;
+    *state.browser.lock().unwrap() = None;
+    Ok(())
+}
+
 #[tauri::command]
 fn get_session(state: State<AppState>, id: i64) -> Result<db::SessionDetail, String> {
     db::get_session(&state.db.lock().unwrap(), id).map_err(|e| e.to_string())
@@ -319,6 +363,7 @@ pub fn run() {
             app.manage(AppState {
                 db: Mutex::new(conn),
                 timer: Mutex::new(Timer::default()),
+                browser: Mutex::new(None),
             });
 
             // A taken hotkey (another app uses it) shouldn't stop the app from starting.
@@ -359,6 +404,7 @@ pub fn run() {
 
             spawn_ticker(app.handle().clone());
             spawn_tracker(app.handle().clone());
+            tauri::async_runtime::spawn(server::run(app.handle().clone()));
             Ok(())
         })
         // Closing the main window only hides it to the tray. The mini window has no
@@ -381,6 +427,8 @@ pub fn run() {
             end_session,
             get_setting,
             set_setting,
+            get_extension_info,
+            regenerate_extension_token,
             get_session
         ])
         .run(tauri::generate_context!())
