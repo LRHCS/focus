@@ -126,7 +126,7 @@ export default function MainApp() {
   );
 }
 
-/** The app's mark: the app icon drawn at 2x so the 3D detail shows (accent or mono). */
+/** The app's mark: the app icon drawn at 2x so the cube detail shows (accent or mono). */
 function Logo() {
   const accent = useAccent();
   const style = useIconStyle();

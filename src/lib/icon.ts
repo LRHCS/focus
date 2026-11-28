@@ -9,92 +9,69 @@
  * No imports, so Node can run it directly.
  */
 
-/** Text colour that's readable on `hex`: near-black on light accents, white on dark ones. */
-export function inkFor(hex: string): string {
+/** Relative luminance of `hex` (0 = black, 1 = white). */
+function luminance(hex: string): number {
   const n = parseInt(hex.slice(1), 16);
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   });
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance > 0.36 ? "#0b0f17" : "#ffffff";
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+
+/** Text colour that's readable on `hex`: near-black on light accents, white on dark ones. */
+export function inkFor(hex: string): string {
+  return luminance(hex) > 0.36 ? "#0b0f17" : "#ffffff";
+}
+
+const LINE = "#191919";
 
 /** Blend `hex` toward `to` by `t` (0–1). */
 function mix(hex: string, to: string, t: number): string {
   const a = parseInt(hex.slice(1), 16);
-  const b = parseInt(to.slice(1), 16);
+  const z = parseInt(to.slice(1), 16);
   const ch = (n: number, s: number) => (n >> s) & 255;
-  const out = [16, 8, 0].map((s) => Math.round(ch(a, s) + (ch(b, s) - ch(a, s)) * t));
-  return "#" + out.map((v) => v.toString(16).padStart(2, "0")).join("");
+  return "#" + [16, 8, 0].map((s) => Math.round(ch(a, s) + (ch(z, s) - ch(a, s)) * t).toString(16).padStart(2, "0")).join("");
 }
-const WHITE = "#ffffff";
-const BLACK = "#000000";
 
 /**
- * 3D tile: a darker "slab" peeking out at the bottom gives the tile thickness,
- * the face has a top-lit gradient and a bright rim, and the dial casts a small
- * hard shadow. Those details only from 32 px up; below that the icon stays flat
- * (with a light gradient) so 16–24 px taskbar/tray icons remain crisp.
+ * A Notion-style line-art block: the front face (accent, or white in mono) and
+ * the block's top and left sides, shaded a little darker, all drawn with a dark
+ * outline, so it reads as a small 3D cube. The dial sits on the front face.
+ * Measurements are whole pixels for the exact `size`, so 16 px stays sharp.
  */
-export function iconSvg(size: number, accent: string, ink = inkFor(accent), outline?: string): string {
+export function iconSvg(size: number, face: string, glyph = luminance(face) > 0.15 ? LINE : "#ffffff"): string {
   const n = size;
-  const c = n / 2;
-  const deep = n >= 32;
-  // Line width: whole pixels, at least 2 so it survives 16 px.
-  const w = Math.max(2, Math.round(n * 0.09));
-  const r = Math.round(n * 0.29);
+  const m = n >= 32 ? Math.round(n * 0.04) : 0; // transparent margin
+  const b = Math.max(1, Math.round(n * 0.045)); // outline width
+  const d = Math.max(2, Math.round(n * 0.12)); // depth of the visible sides
+  const h = b / 2; // strokes are centred on edges: keep them inside the canvas
+  const lo = m + h;
+  const hi = n - m - h;
+  const pts = (p: number[][]) => p.map((q) => q.join(",")).join(" ");
+  const top = pts([[lo, lo], [hi - d, lo], [hi, lo + d], [lo + d, lo + d]]);
+  const left = pts([[lo, lo], [lo + d, lo + d], [lo + d, hi], [lo, hi - d]]);
+  const edge = `stroke="${LINE}" stroke-width="${b}" stroke-linejoin="round"`;
+  // The dial, centred on the front face.
+  const side = hi - (lo + d);
+  const cx = lo + d + side / 2;
+  const w = Math.max(2, Math.round(side * 0.11));
+  const r = Math.round(side * 0.29);
   const hand = Math.round(r * 0.62);
   const dot = Math.max(1, Math.round(w * 0.85));
-  const corner = Math.round(n * 0.22);
-  const o = Math.max(1, Math.round(n * 0.03)); // outline width (mono style)
-  const slab = deep ? Math.max(2, Math.round(n * 0.05)) : 0; // visible tile thickness
-  const faceH = n - slab;
-  const cy = Math.round(faceH / 2) + (n >= 48 ? Math.round(n * 0.03) : 0); // room for the crown
-  const lift = Math.max(1, Math.round(n * 0.025)); // dial shadow offset
-
-  const defs =
-    `<defs>` +
-    `<linearGradient id="face" x1="0" y1="0" x2="0" y2="${faceH}" gradientUnits="userSpaceOnUse">` +
-    `<stop offset="0" stop-color="${mix(accent, WHITE, deep ? 0.32 : 0.18)}"/>` +
-    `<stop offset="0.55" stop-color="${accent}"/>` +
-    `<stop offset="1" stop-color="${mix(accent, BLACK, 0.07)}"/></linearGradient>` +
-    `<linearGradient id="rim" x1="0" y1="0" x2="0" y2="${faceH}" gradientUnits="userSpaceOnUse">` +
-    `<stop offset="0" stop-color="${WHITE}" stop-opacity="0.75"/>` +
-    `<stop offset="0.45" stop-color="${WHITE}" stop-opacity="0"/></linearGradient>` +
-    // userSpaceOnUse: an objectBoundingBox gradient breaks on the zero-width hand line.
-    `<linearGradient id="ink" x1="0" y1="${cy - r}" x2="0" y2="${cy + r}" gradientUnits="userSpaceOnUse">` +
-    `<stop offset="0" stop-color="${mix(ink, accent, 0.12)}"/>` +
-    `<stop offset="1" stop-color="${ink}"/></linearGradient>` +
-    `</defs>`;
-
-  const dial = (dy: number, color: string, opacity = 1) => {
-    const y = cy + dy;
-    const crown =
-      n >= 48
-        ? `<line x1="${c}" y1="${Math.round(n * 0.1) + dy}" x2="${c}" y2="${Math.round(y - r - w * 1.4)}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`
-        : "";
-    return (
-      `<g opacity="${opacity}">` +
-      `<circle cx="${c}" cy="${y}" r="${r}" fill="none" stroke="${color}" stroke-width="${w}"/>` +
-      `<line x1="${c}" y1="${y}" x2="${c}" y2="${y - hand}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>` +
-      `<circle cx="${c}" cy="${y}" r="${dot}" fill="${color}"/>` +
-      crown +
-      `</g>`
-    );
-  };
-
-  const edge = outline ? ` stroke="${outline}" stroke-opacity="0.35" stroke-width="${o}"` : "";
-  const inset = outline ? o / 2 : 0;
+  const crown = n >= 48;
+  const cy = cx + (crown ? Math.round(side * 0.04) : 0);
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 ${n} ${n}">` +
-    defs +
-    // Slab (the tile's side, seen below the face), then the face on top.
-    (deep ? `<rect x="${inset}" y="${inset}" width="${n - 2 * inset}" height="${n - 2 * inset}" rx="${corner}" fill="${mix(accent, BLACK, 0.3)}"${edge}/>` : "") +
-    `<rect x="${inset}" y="${inset}" width="${n - 2 * inset}" height="${faceH - 2 * inset}" rx="${corner}" fill="url(#face)"${deep ? "" : edge}/>` +
-    (deep ? `<rect x="${inset + 0.5}" y="${inset + 0.5}" width="${n - 2 * inset - 1}" height="${faceH - 2 * inset - 1}" rx="${corner - 0.5}" fill="none" stroke="url(#rim)" stroke-width="1"/>` : "") +
-    (deep ? dial(lift, mix(accent, BLACK, 0.45), 0.35) : "") +
-    dial(0, deep ? "url(#ink)" : ink) +
+    `<polygon points="${top}" fill="${mix(face, LINE, 0.12)}" ${edge}/>` +
+    `<polygon points="${left}" fill="${mix(face, LINE, 0.28)}" ${edge}/>` +
+    `<rect x="${lo + d}" y="${lo + d}" width="${side}" height="${side}" rx="${Math.round(b / 2)}" fill="${face}" ${edge}/>` +
+    `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${glyph}" stroke-width="${w}"/>` +
+    `<line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - hand}" stroke="${glyph}" stroke-width="${w}" stroke-linecap="round"/>` +
+    `<circle cx="${cx}" cy="${cy}" r="${dot}" fill="${glyph}"/>` +
+    (crown
+      ? `<line x1="${cx}" y1="${Math.round(lo + d + side * 0.09)}" x2="${cx}" y2="${Math.round(cy - r - w * 1.4)}" stroke="${glyph}" stroke-width="${w}" stroke-linecap="round"/>`
+      : "") +
     `</svg>`
   );
 }
@@ -103,7 +80,7 @@ export const DEFAULT_ACCENT = "#c6f432";
 
 export type IconStyle = "accent" | "mono";
 
-/** Icon in the chosen style: the accent colour, or monochrome (white tile, dark dial, thin outline). */
+/** Icon in the chosen style: an accent-coloured face, or white like Notion's. */
 export function styledIconSvg(size: number, style: IconStyle, accent: string): string {
-  return style === "mono" ? iconSvg(size, "#f7f7f5", "#191919", "#191919") : iconSvg(size, accent);
+  return iconSvg(size, style === "mono" ? "#ffffff" : accent);
 }
