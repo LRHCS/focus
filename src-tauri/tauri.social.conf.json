@@ -12,6 +12,12 @@
     }
   },
   "bundle": {
-    "shortDescription": "Pomodoro study timer with tracking, insights, friends and rankings"
+    "shortDescription": "Pomodoro study timer with tracking, insights, friends and rankings",
+    "windows": {
+      "wix": {
+        "language": "en-US",
+        "upgradeCode": "{AB052590-CD3B-5308-8FC7-98B62A16BE5E}"
+      }
+    }
   }
 }

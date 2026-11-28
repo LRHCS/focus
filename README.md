@@ -90,7 +90,7 @@ There are two installers:
 | `Focus_<version>_x64_en-US.msi` | Everything above. Offline apart from Notion; contains no login or social code at all. |
 | `Focus Social_<version>_x64_en-US.msi` | The same, plus a **Friends** page: sign in, add friends, this week's ranking, who's studying now. |
 
-Both use the same data folder, so switching keeps your history. Run only one at a time.
+Both use the same data folder, so switching keeps your history. They share one installer identity (`upgradeCode` in both Tauri configs): installing one removes the other, so only one Focus is ever installed and running.
 
 **What Focus Social shares, and with whom:** per study day your focus time, completed focus blocks and focus score; while a session runs, its phase, end time and label. Only you and friends you've accepted can read it (row-level security in [`supabase/schema.sql`](supabase/schema.sql)). Apps, sites, window titles, events and blocks never leave the PC.
 
