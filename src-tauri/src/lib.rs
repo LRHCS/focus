@@ -166,11 +166,13 @@ fn spawn_tracker(app: AppHandle) {
             let (sample, began_at) = if idle_ms >= IDLE_AFTER_MS && !fg.fullscreen {
                 (tracker::Sample::idle(), now - idle_ms)
             } else {
-                let store_titles = db::get_setting(&conn, "store_titles")
-                    .ok()
-                    .flatten()
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(true); // default: store titles
+                // Not set yet → store titles (your chosen default). But if the
+                // setting can't be read, fail closed and don't store them.
+                let store_titles = match db::get_setting(&conn, "store_titles") {
+                    Ok(None) => true,
+                    Ok(Some(v)) => v.as_bool().unwrap_or(false),
+                    Err(_) => false,
+                };
                 let sample = tracker::Sample {
                     app: fg.app,
                     title: if store_titles { Some(fg.title) } else { None },
@@ -258,13 +260,25 @@ fn end_session_now(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Settings the UI may read and write, with the JSON type each must have.
+/// Anything else is rejected, so the UI can't store arbitrary data.
+fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), String> {
+    let valid_type = match key {
+        "store_titles" => value.is_none_or(|v| v.is_boolean()),
+        _ => return Err(format!("unknown setting: {key}")),
+    };
+    if valid_type { Ok(()) } else { Err(format!("wrong value type for setting {key}")) }
+}
+
 #[tauri::command]
 fn get_setting(state: State<AppState>, key: String) -> Result<Option<serde_json::Value>, String> {
+    check_setting(&key, None)?;
     db::get_setting(&state.db.lock().unwrap(), &key).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn set_setting(state: State<AppState>, key: String, value: serde_json::Value) -> Result<(), String> {
+    check_setting(&key, Some(&value))?;
     db::set_setting(&state.db.lock().unwrap(), &key, &value).map_err(|e| e.to_string())
 }
 
@@ -371,4 +385,18 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_setting;
+    use serde_json::json;
+
+    #[test]
+    fn settings_allowlist_and_types() {
+        assert!(check_setting("store_titles", Some(&json!(false))).is_ok());
+        assert!(check_setting("store_titles", None).is_ok());
+        assert!(check_setting("store_titles", Some(&json!("yes"))).is_err());
+        assert!(check_setting("anything_else", Some(&json!(true))).is_err());
+    }
 }
