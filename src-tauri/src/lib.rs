@@ -21,7 +21,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
-use timer::{Timer, Transition};
+use timer::{Follow, Timer, Transition};
 
 /// WebView2 flags. Every window must use the exact same string (WebView2 shares one
 /// browser process), so the main window gets it too, in tauri.conf.json.
@@ -197,21 +197,35 @@ fn notify_transition(app: &AppHandle, t: &Transition, break_min: i64) {
     let _ = app.emit("phase-changed", ()); // the mini window plays the sound
 }
 
+/// How often the main window checks a study room (Focus Social).
+const ROOM_POLL_MS: i64 = 3_000;
+
 /// Background thread: advance the timer 4× per second.
+/// In a study room it also sends "room-poll" every 3 s. The main window is hidden
+/// during a session, and Windows slows timers in hidden pages down to once a
+/// minute, so the main window waits for this event instead of using its own.
 fn spawn_ticker(app: AppHandle) {
     // `move ||` = closure that takes ownership of `app`, so it can live on another thread.
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(250));
-        let state = app.state::<AppState>();
-        let mut timer = state.timer.lock().unwrap();
-        let conn = state.db.lock().unwrap();
-        match timer.tick(&conn, now_ms()) {
-            Ok(Some(t)) => {
-                emit_timer(&app, &timer);
-                notify_transition(&app, &t, timer.break_min());
+    std::thread::spawn(move || {
+        let mut last_poll = 0;
+        loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let state = app.state::<AppState>();
+            let mut timer = state.timer.lock().unwrap();
+            let conn = state.db.lock().unwrap();
+            let now = now_ms();
+            if timer.in_room() && now - last_poll >= ROOM_POLL_MS {
+                last_poll = now;
+                let _ = app.emit("room-poll", ());
             }
-            Ok(None) => {}
-            Err(e) => eprintln!("timer tick failed: {e}"),
+            match timer.tick(&conn, now) {
+                Ok(Some(t)) => {
+                    emit_timer(&app, &timer);
+                    notify_transition(&app, &t, timer.break_min());
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("timer tick failed: {e}"),
+            }
         }
     });
 }
@@ -588,8 +602,50 @@ async fn start_session(app: AppHandle, focus_min: i64, break_min: i64, task_labe
     Ok(())
 }
 
+/// Pause, resume and skip belong to the host when you're in someone's room.
+fn not_member(app: &AppHandle) -> Result<(), String> {
+    if app.state::<AppState>().timer.lock().unwrap().is_member() {
+        return Err("The host runs this room's timer.".into());
+    }
+    Ok(())
+}
+
+/// Focus Social: the running session becomes the host of room `code`.
+#[tauri::command]
+fn host_room(app: AppHandle, code: String) -> Result<(), String> {
+    with_timer(&app, |t, _, _| {
+        t.host_room(code);
+        Ok(())
+    })
+}
+
+/// Focus Social: start a session in someone else's room, in the host's phase.
+#[tauri::command]
+async fn join_room(app: AppHandle, focus_min: i64, break_min: i64, task_label: Option<String>, code: String, follow: Follow) -> Result<(), String> {
+    if !(1..=180).contains(&focus_min) || !(1..=60).contains(&break_min) {
+        return Err("The room's focus or break length is out of range.".into());
+    }
+    if app.state::<AppState>().timer.lock().unwrap().is_running() {
+        return Err("End your current session first.".into());
+    }
+    let label = task_label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
+    with_timer(&app, |t, conn, now| t.join(conn, now, focus_min, break_min, label, code, &follow))?;
+    open_mini(&app).map_err(|e| e.to_string())?;
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    Ok(())
+}
+
+/// Focus Social: a member's timer catches up with the host's.
+#[tauri::command]
+fn follow_room(app: AppHandle, follow: Follow) -> Result<(), String> {
+    with_timer(&app, |t, conn, now| t.follow(conn, now, &follow))
+}
+
 #[tauri::command]
 fn pause_timer(app: AppHandle) -> Result<(), String> {
+    not_member(&app)?;
     with_timer(&app, |t, _, now| {
         t.pause(now);
         Ok(())
@@ -598,6 +654,7 @@ fn pause_timer(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn resume_timer(app: AppHandle) -> Result<(), String> {
+    not_member(&app)?;
     with_timer(&app, |t, _, now| {
         t.resume(now);
         Ok(())
@@ -607,6 +664,7 @@ fn resume_timer(app: AppHandle) -> Result<(), String> {
 /// "Start focus" after a break, or "Skip break" during one.
 #[tauri::command]
 fn start_focus(app: AppHandle) -> Result<(), String> {
+    not_member(&app)?;
     with_timer(&app, |t, conn, now| t.start_focus(conn, now))
 }
 
@@ -1123,6 +1181,9 @@ pub fn run() {
             resume_timer,
             start_focus,
             end_session,
+            host_room,
+            join_room,
+            follow_room,
             get_setting,
             set_setting,
             get_extension_info,

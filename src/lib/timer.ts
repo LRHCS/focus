@@ -19,7 +19,17 @@ export type TimerState = {
   focus_blocks_done: number;
   /** Most recently finished focus block (its measured score is shown). */
   last_focus_phase: number | null;
+  /** Focus Social: the study room this session is in (members follow the host). */
+  room: RoomRole | null;
 } | null;
+
+/** Mirrors `timer::RoomRole`. */
+export type RoomRole = { code: string; host: boolean };
+/** Mirrors `timer::Follow`: the host's phase as a room member's timer copies it. */
+export type Follow = { kind: PhaseKind; started_at: number; ends_at: number | null; paused: boolean; remaining_ms: number | null };
+
+/** In someone else's room: the host runs the timer. */
+export const isMember = (s: TimerState) => Boolean(s?.room && !s.room.host);
 
 export const PHASE_COLOR: Record<PhaseKind, string> = {
   focus: "var(--ph-focus)",

@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Pause, Play, SkipForward, Square } from "lucide-react";
+import { LogOut, Pause, Play, SkipForward, Square, Users } from "lucide-react";
 import { beep } from "./lib/beep";
 import { blockScores, type ScoreBreakdown } from "./lib/score";
 import { getSession } from "./lib/session";
 import { getSetting, useScoreSettings } from "./lib/settings";
 import { useAccent } from "./lib/theme";
 import { MiniTask } from "./components/Tasks";
-import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, useTimerState } from "./lib/timer";
+import { displaySeconds, formatClock, isMember, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, useTimerState } from "./lib/timer";
+import type { RoomInfo } from "./lib/social/RoomSync";
 
 /** How long the measured block score stays on screen after a focus block ends. */
 const BLOCK_SCORE_MS = 10_000;
@@ -17,6 +18,15 @@ export default function MiniApp() {
   useAccent();
   const state = useTimerState();
   const now = useNow();
+
+  // Study room (Social build): who's in, sent by the main window every few seconds.
+  const [roomInfo, setRoomInfo] = useState<RoomInfo | null>(null);
+  useEffect(() => {
+    const unlisten = listen<RoomInfo>("room-info", (e) => setRoomInfo(e.payload));
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
 
   useEffect(() => {
     const unlisten = listen("phase-changed", async () => {
@@ -50,6 +60,7 @@ export default function MiniApp() {
   const color = stateColor(state);
   const progress = phaseProgress(state, now);
   const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
+  const member = isMember(state);
 
   return (
     <div data-tauri-drag-region className="relative flex h-screen select-none flex-col bg-page px-4 pb-3 pt-3.5">
@@ -74,6 +85,17 @@ export default function MiniApp() {
           </span>
         )}
       </div>
+      {state.room && (
+        <div data-tauri-drag-region className="mt-1 flex items-center gap-1.5 text-[11px] text-muted" title={roomInfo?.names.join(", ")}>
+          <Users size={11} />
+          <span data-tauri-drag-region className="font-mono">{state.room.code}</span>
+          {roomInfo && (
+            <span data-tauri-drag-region className="truncate">
+              · {roomInfo.names.length} in · {roomInfo.names.join(", ")}
+            </span>
+          )}
+        </div>
+      )}
       <MiniTask />
 
       {result ? (
@@ -104,7 +126,12 @@ export default function MiniApp() {
       )}
 
       <div className="flex gap-1.5">
-        {state.kind === "waiting" ? (
+        {member ? (
+          // The host runs the timer; you can only leave.
+          <span data-tauri-drag-region className="flex h-7 flex-1 items-center text-[12px] text-muted">
+            {state.kind === "waiting" ? "Waiting for the host…" : "The host runs the timer"}
+          </span>
+        ) : state.kind === "waiting" ? (
           <MiniButton onClick={timer.startFocus} icon={Play} primary>
             Start focus
           </MiniButton>
@@ -120,8 +147,8 @@ export default function MiniApp() {
             </MiniButton>
           </>
         )}
-        <MiniButton onClick={timer.end} icon={Square}>
-          End
+        <MiniButton onClick={timer.end} icon={member ? LogOut : Square}>
+          {member ? "Leave" : "End"}
         </MiniButton>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanUsername, friendLists, liveFromTimer, liveText, statsFromSeries, suggestUsernames, USERNAME, weekStart, weeklyRanking, type DayStat, type Profile } from "./model";
+import { cleanRoomCode, cleanUsername, followFromRoom, friendLists, newRoomCode, ROOM_CODE, roomFromTimer, roomOpen, roomText, type RoomRow, liveFromTimer, liveText, statsFromSeries, suggestUsernames, USERNAME, weekStart, weeklyRanking, type DayStat, type Profile } from "./model";
 
 const p = (id: string, username = id): Profile => ({ id, username, display_name: null });
 const stat = (user_id: string, day: string, min: number, score: number | null = 80, pomodoros = 1): DayStat => ({ user_id, day, focus_ms: min * 60_000, pomodoros, score });
@@ -74,7 +74,7 @@ describe("liveText", () => {
 });
 
 describe("liveFromTimer", () => {
-  const base = { session_id: 1, focus_min: 25, break_min: 5, task_label: "Analysis II", kind: "focus" as const, phase_id: 1, phase_started_at: 0, ends_at: 1_800_000, paused: false, remaining_ms: null, focus_blocks_done: 0, last_focus_phase: null };
+  const base = { session_id: 1, focus_min: 25, break_min: 5, task_label: "Analysis II", kind: "focus" as const, phase_id: 1, phase_started_at: 0, ends_at: 1_800_000, paused: false, remaining_ms: null, focus_blocks_done: 0, last_focus_phase: null, room: null };
 
   it("publishes phase, label and end; paused has no end", () => {
     expect(liveFromTimer(base)).toEqual({ phase: "focus", label: "Analysis II", ends_at: new Date(1_800_000).toISOString() });
@@ -104,5 +104,49 @@ describe("usernames", () => {
     expect(suggestUsernames("ana", new Set(["ana2", "ana_2"]))).toEqual(["ana3", "ana_3", "ana4"]);
     const long = suggestUsernames("a".repeat(20), new Set());
     expect(long.every((u) => USERNAME.test(u))).toBe(true);
+  });
+});
+
+describe("study rooms", () => {
+  const room: RoomRow = {
+    host: "h",
+    code: "K7Q2PX",
+    focus_min: 25,
+    break_min: 5,
+    label: "Linalg",
+    phase: "focus",
+    phase_started_at: 0,
+    ends_at: 25 * 60_000,
+    paused: false,
+    remaining_ms: null,
+    updated_at: new Date(0).toISOString(),
+  };
+
+  it("makes valid codes without look-alike characters", () => {
+    for (let i = 0; i < 50; i++) expect(newRoomCode()).toMatch(ROOM_CODE);
+    expect(newRoomCode(() => 0)).toBe("AAAAAA");
+    expect(newRoomCode(() => 0.999)).toBe("999999");
+    expect(cleanRoomCode(" k7q-2px9 ")).toBe("K7Q2PX");
+  });
+
+  it("is open while the host is heard from", () => {
+    expect(roomOpen(room, 3 * 60_000)).toBe(true);
+    expect(roomOpen(room, 3 * 60_000 + 1)).toBe(false);
+    expect(roomOpen({ ...room, phase: null }, 0)).toBe(false);
+    expect(roomOpen(null, 0)).toBe(false);
+  });
+
+  it("round-trips the host's timer to what members follow", () => {
+    const host = { session_id: 1, focus_min: 25, break_min: 5, task_label: "Linalg", kind: "focus" as const, phase_id: 1, phase_started_at: 0, ends_at: 25 * 60_000, paused: false, remaining_ms: null, focus_blocks_done: 0, last_focus_phase: null, room: { code: "K7Q2PX", host: true } };
+    const row = { ...room, ...roomFromTimer(host) };
+    expect(followFromRoom(row)).toEqual({ kind: "focus", started_at: 0, ends_at: 25 * 60_000, paused: false, remaining_ms: null });
+    const paused = roomFromTimer({ ...host, paused: true, ends_at: null, remaining_ms: 60_000 });
+    expect(paused).toMatchObject({ paused: true, ends_at: null, remaining_ms: 60_000 });
+  });
+
+  it("describes a room", () => {
+    expect(roomText(room, 13 * 60_000)).toBe("Focus · 12 min left");
+    expect(roomText({ ...room, paused: true }, 0)).toBe("Paused");
+    expect(roomText({ ...room, phase: "waiting", ends_at: null }, 0)).toBe("Between blocks");
   });
 });

@@ -1,10 +1,10 @@
 /**
- * Focus Social (milestone 11): the pure part — rows as they come from Supabase
+ * Focus Social (milestones 11–12): the pure part — rows as they come from Supabase
  * (supabase/schema.sql), and what the Friends page computes from them.
  * Tested in model.test.ts; the network calls are in api.ts.
  */
 import { addDays, type DayPoint } from "../aggregate";
-import type { TimerState } from "../timer";
+import type { Follow, PhaseKind, TimerState } from "../timer";
 
 export type Profile = { id: string; username: string; display_name: string | null };
 export type Friendship = { requester: string; addressee: string; status: "pending" | "accepted" };
@@ -124,3 +124,69 @@ export function suggestUsernames(base: string, taken: Set<string>, count = 3): s
 
 /** Candidates to check before suggesting (one query for all of them). */
 export const suggestionCandidates = (base: string) => suggestUsernames(base, new Set(), 12);
+
+// ---------- study rooms (milestone 12) ----------
+
+/** Mirrors `public.rooms`. Times are Unix ms from the host's clock; phase null = closed. */
+export type RoomRow = {
+  host: string;
+  code: string;
+  focus_min: number;
+  break_min: number;
+  label: string | null;
+  phase: PhaseKind | null;
+  phase_started_at: number | null;
+  ends_at: number | null;
+  paused: boolean;
+  remaining_ms: number | null;
+  updated_at: string;
+};
+
+/** The host's app refreshes its room at least this often… */
+export const ROOM_HEARTBEAT_MS = 60_000;
+/** …so a room not refreshed for this long is gone (host's app closed or offline). */
+export const ROOM_STALE_MS = 3 * 60_000;
+
+/** No 0/O or 1/I, so a code read out loud can't be mistyped. */
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const ROOM_CODE = /^[A-Z0-9]{6}$/;
+
+/** A random 6-character join code. `random` returns 0 ≤ x < 1 (injectable for tests). */
+export function newRoomCode(random: () => number = secureRandom): string {
+  return Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(random() * CODE_CHARS.length)]).join("");
+}
+function secureRandom(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+}
+
+/** Typed code → as stored: upper case, letters and digits only, 6 long. */
+export const cleanRoomCode = (raw: string) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+
+/** Open, and its host was heard from recently. */
+export const roomOpen = (r: RoomRow | null | undefined, now: number): r is RoomRow =>
+  Boolean(r?.phase && r.phase_started_at !== null && now - Date.parse(r.updated_at) <= ROOM_STALE_MS);
+
+/** The host's timer → the room row's timer columns. */
+export function roomFromTimer(s: NonNullable<TimerState>) {
+  return {
+    phase: s.kind,
+    phase_started_at: s.phase_started_at,
+    ends_at: s.ends_at,
+    paused: s.paused,
+    remaining_ms: s.paused ? s.remaining_ms : null,
+    label: s.task_label ? s.task_label.slice(0, 200) : null,
+  };
+}
+
+/** The room row → what a member's timer copies (see `Timer::follow` in Rust). */
+export function followFromRoom(r: RoomRow): Follow {
+  return { kind: r.phase ?? "waiting", started_at: r.phase_started_at ?? 0, ends_at: r.ends_at, paused: r.paused, remaining_ms: r.remaining_ms };
+}
+
+/** "Focus · 12 min left" for a room in the list. */
+export function roomText(r: RoomRow, now: number): string {
+  if (r.paused) return "Paused";
+  if (r.phase === "waiting") return "Between blocks";
+  const left = r.ends_at ? Math.max(0, Math.ceil((r.ends_at - now) / 60_000)) : null;
+  return `${r.phase === "focus" ? "Focus" : "Break"}${left !== null ? ` · ${left} min left` : ""}`;
+}

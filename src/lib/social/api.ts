@@ -35,7 +35,7 @@ export type OAuthProvider = "google" | "github" | "notion";
 let pendingProvider: OAuthProvider | null = null;
 
 /** Throw Supabase errors as plain Errors with their message. */
-async function run<R extends { data: unknown; error: { message: string } | null }>(q: PromiseLike<R>): Promise<R["data"]> {
+export async function run<R extends { data: unknown; error: { message: string } | null }>(q: PromiseLike<R>): Promise<R["data"]> {
   const { data, error } = await q;
   if (error) throw new Error(error.message);
   return data;

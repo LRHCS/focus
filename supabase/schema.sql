@@ -1,8 +1,10 @@
--- Focus Social (milestone 11): accounts, friends, daily stats, live status.
+-- Focus Social (milestones 11–12): accounts, friends, daily stats, live status,
+-- study rooms.
 -- Run once in Supabase → SQL Editor. Safe to re-run: it only creates what's missing.
 --
 -- What leaves the PC (and nothing else): per day focus minutes, pomodoros and
--- score; while a session runs, its phase, end time and label.
+-- score; while a session runs, its phase, end time and label; the room you
+-- host or are in.
 -- Who can read it: you, and people you are friends with (row-level security).
 
 -- ---------- profiles ----------
@@ -99,3 +101,73 @@ drop policy if exists "live_status: write own" on public.live_status;
 create policy "live_status: write own" on public.live_status for insert to authenticated with check (user_id = auth.uid());
 drop policy if exists "live_status: update own" on public.live_status;
 create policy "live_status: update own" on public.live_status for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- ---------- study rooms (milestone 12) ----------
+-- One row per host: opening a new room reuses it with a new code; phase null =
+-- closed. The host's app writes its timer here; members' apps copy it.
+-- Times are Unix ms from the host's clock.
+create table if not exists public.rooms (
+  host uuid primary key default auth.uid() references public.profiles on delete cascade,
+  code text unique not null check (code ~ '^[A-Z0-9]{6}$'),
+  focus_min int not null check (focus_min between 1 and 180),
+  break_min int not null check (break_min between 1 and 60),
+  label text check (char_length(label) <= 200),
+  phase text check (phase in ('focus', 'break', 'waiting')),
+  phase_started_at bigint,
+  ends_at bigint,
+  paused boolean not null default false,
+  remaining_ms bigint,
+  updated_at timestamptz not null default now()
+);
+-- Who is in which room. A person is in at most one room (primary key).
+create table if not exists public.room_members (
+  user_id uuid primary key default auth.uid() references public.profiles on delete cascade,
+  room uuid not null references public.rooms (host) on delete cascade,
+  joined_at timestamptz not null default now()
+);
+
+-- The room you're in (null if none). Security definer, so the policies below
+-- can use it without reading room_members through its own policy again.
+create or replace function public.my_room() returns uuid
+language sql stable security definer set search_path = '' as $$
+  select room from public.room_members where user_id = auth.uid();
+$$;
+revoke all on function public.my_room() from public, anon;
+grant execute on function public.my_room() to authenticated;
+
+alter table public.rooms enable row level security;
+-- Your own room, the room you're in, and your friends' rooms (so they can join).
+drop policy if exists "rooms: host, members and friends read" on public.rooms;
+create policy "rooms: host, members and friends read" on public.rooms for select to authenticated
+  using (host = auth.uid() or host = public.my_room() or public.are_friends(auth.uid(), host));
+drop policy if exists "rooms: create own" on public.rooms;
+create policy "rooms: create own" on public.rooms for insert to authenticated with check (host = auth.uid());
+drop policy if exists "rooms: update own" on public.rooms;
+create policy "rooms: update own" on public.rooms for update to authenticated using (host = auth.uid()) with check (host = auth.uid());
+
+alter table public.room_members enable row level security;
+drop policy if exists "room_members: same room read" on public.room_members;
+create policy "room_members: same room read" on public.room_members for select to authenticated
+  using (room = auth.uid() or room = public.my_room());
+-- Leave yourself, or (host) clear your room. Joining goes through join_room.
+drop policy if exists "room_members: leave or clear" on public.room_members;
+create policy "room_members: leave or clear" on public.room_members for delete to authenticated
+  using (user_id = auth.uid() or room = auth.uid());
+
+-- Join an open room by its code (friends' rooms show the code; others get it
+-- from the host). Leaves any other room. Returns the room.
+create or replace function public.join_room(room_code text) returns public.rooms
+language plpgsql security definer set search_path = '' as $$
+declare r public.rooms;
+begin
+  select * into r from public.rooms where code = upper(room_code) and phase is not null;
+  if not found then
+    raise exception 'No open room has the code %', upper(room_code);
+  end if;
+  insert into public.room_members (user_id, room) values (auth.uid(), r.host)
+    on conflict (user_id) do update set room = excluded.room, joined_at = now();
+  return r;
+end;
+$$;
+revoke all on function public.join_room(text) from public, anon;
+grant execute on function public.join_room(text) to authenticated;

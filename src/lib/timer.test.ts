@@ -14,6 +14,7 @@ const base: NonNullable<TimerState> = {
   remaining_ms: 25 * 60_000,
   focus_blocks_done: 0,
   last_focus_phase: null,
+  room: null,
 };
 
 describe("displaySeconds", () => {

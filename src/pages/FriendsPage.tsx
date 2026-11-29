@@ -1,18 +1,35 @@
 /**
- * Focus Social (milestone 11): find friends, this week's ranking by focus time,
- * and who is studying right now. Only in the Social build; signing in happens
+ * Focus Social (milestones 11–12): find friends, this week's ranking by focus
+ * time, who is studying right now, and friends' study rooms to join. Only in the Social build; signing in happens
  * on the login screen (lib/social/Login.tsx) before the app shows.
  */
 import { useEffect, useState } from "react";
-import { Check, RefreshCw, UserPlus, X } from "lucide-react";
+import { Check, LogIn, RefreshCw, UserPlus, X } from "lucide-react";
 import { Button, PageHeader, Section, TextInput, useConfirm } from "../components/ui";
 import { dayKey } from "../lib/aggregate";
 import { formatDuration } from "../lib/session";
 import { useScoreSettings } from "../lib/settings";
-import { useNow } from "../lib/timer";
+import { useNow, useTimerState } from "../lib/timer";
 import { useAccount } from "../lib/social/account";
 import { social } from "../lib/social/api";
-import { friendLists, liveText, nameOf, USERNAME, weekStart, weeklyRanking, type DayStat, type Friendship, type LiveRow, type Profile } from "../lib/social/model";
+import { joinRoom, rooms } from "../lib/social/rooms";
+import {
+  cleanRoomCode,
+  friendLists,
+  liveText,
+  nameOf,
+  ROOM_CODE,
+  roomOpen,
+  roomText,
+  USERNAME,
+  weekStart,
+  weeklyRanking,
+  type DayStat,
+  type Friendship,
+  type LiveRow,
+  type Profile,
+  type RoomRow,
+} from "../lib/social/model";
 
 export default function FriendsPage() {
   const { profile } = useAccount(); // always set here: the login gate comes first
@@ -91,6 +108,8 @@ function Social({ me }: { me: Profile }) {
   return (
     <>
       {error && <p className="mb-6 text-[13px] text-danger">{error}</p>}
+
+      <StudyTogether me={me} person={person} />
 
       <Section
         title={`This week · since ${new Date(`${weekStart(today)}T12:00`).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}`}
@@ -191,6 +210,77 @@ function Social({ me }: { me: Profile }) {
         </Section>
       )}
     </>
+  );
+}
+
+/** Friends' open rooms, and joining one by code. */
+function StudyTogether({ me, person }: { me: Profile; person: (id: string) => Profile }) {
+  const state = useTimerState();
+  const now = useNow(30_000);
+  const [list, setList] = useState<RoomRow[]>([]);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () => rooms.visible().then(setList, (e) => setError(e instanceof Error ? e.message : String(e)));
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const join = async (c: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await joinRoom(c); // the mini timer opens; this window hides
+      setCode("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Not your own room, nor the one you are in (mentioned above).
+  const open = list.filter((r) => r.host !== me.id && r.code !== state?.room?.code && roomOpen(r, now));
+  const blocked = Boolean(state) || busy;
+
+  return (
+    <Section title="Study together" description="Join a room and your timer follows the host's. To open your own, switch on “Open a room” when you start a session.">
+      {state && <p className="mb-4 text-[13px] text-muted">{state.room ? `You're in room ${state.room.code}.` : "End your current session to join a room."}</p>}
+      {open.length === 0 ? (
+        <p className="text-[13px] text-muted">No friend has a room open right now.</p>
+      ) : (
+        <ul className="divide-y divide-line border-y border-line">
+          {open.map((r) => (
+            <li key={r.host} className="flex h-14 items-center gap-3 px-1">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[14px]">{nameOf(person(r.host))}'s room</div>
+                <div className="truncate text-[12px] text-muted">
+                  {roomText(r, now)} · {r.focus_min}/{r.break_min} min{r.label && <span className="text-faint"> · {r.label}</span>}
+                </div>
+              </div>
+              <Button variant="primary" icon={LogIn} onClick={() => join(r.code)} disabled={blocked}>
+                Join
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="mt-4 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ROOM_CODE.test(code)) join(code);
+        }}
+      >
+        <TextInput value={code} onChange={(e) => setCode(cleanRoomCode(e.target.value))} placeholder="Room code" className="max-w-[10rem] font-mono tracking-wider" />
+        <Button type="submit" icon={LogIn} disabled={blocked || !ROOM_CODE.test(code)}>
+          Join with code
+        </Button>
+      </form>
+      {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}
+    </Section>
   );
 }
 
