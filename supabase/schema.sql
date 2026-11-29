@@ -155,14 +155,19 @@ create policy "room_members: leave or clear" on public.room_members for delete t
   using (user_id = auth.uid() or room = auth.uid());
 
 -- Join an open room by its code (friends' rooms show the code; others get it
--- from the host). Leaves any other room. Returns the room.
+-- from the host). Leaves any other room. Returns the room. Only rooms whose
+-- host was heard from in the last 3 minutes, and at most 20 people per room.
 create or replace function public.join_room(room_code text) returns public.rooms
 language plpgsql security definer set search_path = '' as $$
 declare r public.rooms;
 begin
-  select * into r from public.rooms where code = upper(room_code) and phase is not null;
+  select * into r from public.rooms
+  where code = upper(room_code) and phase is not null and updated_at > now() - interval '3 minutes';
   if not found then
     raise exception 'No open room has the code %', upper(room_code);
+  end if;
+  if (select count(*) from public.room_members where room = r.host and user_id <> auth.uid()) >= 20 then
+    raise exception 'This room is full (20 people).';
   end if;
   insert into public.room_members (user_id, room) values (auth.uid(), r.host)
     on conflict (user_id) do update set room = excluded.room, joined_at = now();

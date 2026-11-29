@@ -630,6 +630,9 @@ async fn join_room(app: AppHandle, focus_min: i64, break_min: i64, task_label: O
     }
     let label = task_label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
     with_timer(&app, |t, conn, now| t.join(conn, now, focus_min, break_min, label, code, &follow))?;
+    if !app.state::<AppState>().timer.lock().unwrap().is_running() {
+        return Err("This room's timer doesn't look right, so it wasn't joined.".into()); // see Follow::is_sane
+    }
     open_mini(&app).map_err(|e| e.to_string())?;
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.hide();

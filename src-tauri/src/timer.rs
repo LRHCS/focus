@@ -92,6 +92,19 @@ pub struct Follow {
 /// Two host start times closer than this are the same phase.
 const SAME_PHASE_MS: i64 = 1_000;
 
+impl Follow {
+    /// The host's row comes from someone else's app, so check it before using it:
+    /// times within a day of now, time left at most a 3-hour phase. (Also keeps the
+    /// arithmetic in `align` far away from i64 overflow.)
+    fn is_sane(&self, now: i64) -> bool {
+        const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
+        let near = |t: i64| (now - DAY_MS..=now + DAY_MS).contains(&t);
+        near(self.started_at)
+            && self.ends_at.is_none_or(near)
+            && self.remaining_ms.is_none_or(|r| (0..=180 * MINUTE_MS).contains(&r))
+    }
+}
+
 #[derive(Debug)]
 struct Session {
     id: i64,
@@ -180,7 +193,7 @@ impl Timer {
         code: String,
         f: &Follow,
     ) -> rusqlite::Result<()> {
-        if self.session.is_some() {
+        if self.session.is_some() || !f.is_sane(now) {
             return Ok(());
         }
         let id = db::insert_session(conn, now, focus_min, break_min, task_label.as_deref())?;
@@ -206,6 +219,9 @@ impl Timer {
     /// are in are ignored (your timer already moved on by itself).
     pub fn follow(&mut self, conn: &Connection, now: i64, f: &Follow) -> rusqlite::Result<()> {
         let Some(s) = self.session.as_mut().filter(|s| s.room.as_ref().is_some_and(|r| !r.host)) else { return Ok(()) };
+        if !f.is_sane(now) {
+            return Ok(());
+        }
         if f.started_at < s.host_started_at - SAME_PHASE_MS {
             return Ok(()); // late, out-of-date update
         }
@@ -589,6 +605,19 @@ mod tests {
         t.follow(&conn, T0 + MIN, &host(PhaseKind::Break, T0 + MIN, Some(T0 + 6 * MIN))).unwrap();
         assert_eq!(t.snapshot(T0 + MIN).unwrap().kind, PhaseKind::Focus, "a host ignores follow");
         assert_eq!(t.snapshot(T0).unwrap().room.unwrap().code, "K7Q2PX");
+    }
+
+    #[test]
+    fn nonsense_from_the_host_is_ignored() {
+        let (conn, mut t) = setup();
+        assert!(t.join(&conn, T0, 25, 5, None, "K7Q2PX".into(), &host(PhaseKind::Focus, 0, Some(i64::MAX))).is_ok());
+        assert!(!t.is_running(), "an insane room isn't joined");
+        t.join(&conn, T0, 25, 5, None, "K7Q2PX".into(), &host(PhaseKind::Focus, T0, Some(T0 + 25 * MIN))).unwrap();
+        let bad = Follow { kind: PhaseKind::Focus, started_at: T0, ends_at: None, paused: true, remaining_ms: Some(i64::MAX) };
+        t.follow(&conn, T0 + MIN, &bad).unwrap();
+        let snap = t.snapshot(T0 + MIN).unwrap();
+        assert!(!snap.paused);
+        assert_eq!(snap.ends_at, Some(T0 + 25 * MIN));
     }
 
     #[test]
