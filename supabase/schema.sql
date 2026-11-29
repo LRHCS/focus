@@ -162,11 +162,13 @@ language plpgsql security definer set search_path = '' as $$
 declare r public.rooms;
 begin
   select * into r from public.rooms
-  where code = upper(room_code) and phase is not null and updated_at > now() - interval '3 minutes'
-  for update; -- joins to the same room wait for each other, so the count below holds
+  where code = upper(room_code) and phase is not null and updated_at > now() - interval '3 minutes';
   if not found then
     raise exception 'No open room has the code %', upper(room_code);
   end if;
+  -- Joins to the same room wait for each other (until this call ends), so the
+  -- count below holds. An advisory lock, so the host's own updates never wait.
+  perform pg_advisory_xact_lock(hashtextextended(r.host::text, 0));
   -- Not counting yourself: rejoining a full room you're already in is fine.
   if (select count(*) from public.room_members where room = r.host and user_id <> auth.uid()) >= 20 then
     raise exception 'This room is full (20 people).';
