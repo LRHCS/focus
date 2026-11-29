@@ -94,14 +94,15 @@ const SAME_PHASE_MS: i64 = 1_000;
 
 impl Follow {
     /// The host's row comes from someone else's app, so check it before using it:
-    /// times within a day of now, time left at most a 3-hour phase. (Also keeps the
-    /// arithmetic in `align` far away from i64 overflow.)
+    /// started within the last day (and not in the future, beyond a minute of clock
+    /// difference), ending or with time left within a 3-hour phase from now. (Also
+    /// keeps the arithmetic in `align` far away from i64 overflow.)
     fn is_sane(&self, now: i64) -> bool {
         const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
-        let near = |t: i64| (now - DAY_MS..=now + DAY_MS).contains(&t);
-        near(self.started_at)
-            && self.ends_at.is_none_or(near)
-            && self.remaining_ms.is_none_or(|r| (0..=180 * MINUTE_MS).contains(&r))
+        const MAX_PHASE_MS: i64 = 180 * MINUTE_MS;
+        (now - DAY_MS..=now + MINUTE_MS).contains(&self.started_at)
+            && self.ends_at.is_none_or(|e| (now - DAY_MS..=now + MAX_PHASE_MS).contains(&e))
+            && self.remaining_ms.is_none_or(|r| (0..=MAX_PHASE_MS).contains(&r))
     }
 }
 
@@ -618,6 +619,12 @@ mod tests {
         let snap = t.snapshot(T0 + MIN).unwrap();
         assert!(!snap.paused);
         assert_eq!(snap.ends_at, Some(T0 + 25 * MIN));
+        // A phase "starting tomorrow" would make every real update look out of date.
+        t.follow(&conn, T0 + MIN, &host(PhaseKind::Break, T0 + 24 * 60 * MIN, Some(T0 + 24 * 60 * MIN))).unwrap();
+        assert_eq!(t.snapshot(T0 + MIN).unwrap().kind, PhaseKind::Focus);
+        // A 20-hour focus block too.
+        t.follow(&conn, T0 + MIN, &host(PhaseKind::Focus, T0, Some(T0 + 20 * 60 * MIN))).unwrap();
+        assert_eq!(t.snapshot(T0 + MIN).unwrap().ends_at, Some(T0 + 25 * MIN));
     }
 
     #[test]
