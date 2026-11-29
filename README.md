@@ -88,9 +88,11 @@ There are two installers:
 | Installer | What it is |
 |---|---|
 | `Focus_<version>_x64_en-US.msi` | Everything above. Offline apart from Notion; contains no login or social code at all. |
-| `Focus Social_<version>_x64_en-US.msi` | The same, but it opens on a **sign-in screen** (Google, GitHub, Notion or email) until you're signed in and have a username. Adds a **Friends** page: add friends, this week's ranking, who's studying now. Signing out (Friends page) brings the sign-in screen back. |
+| `Focus Social_<version>_x64_en-US.msi` | The same, plus accounts: a sign-in screen covers the window until you're signed in, a **Friends** page (add friends, this week's ranking, who's studying now) and **Settings → Account**. |
 
 Both use the same data folder, so switching keeps your history. They share one installer identity (`upgradeCode` in both Tauri configs): installing one removes the other, so only one Focus is ever installed and running.
+
+**Usernames are unique.** The database refuses a second account with the same username (`unique` in `supabase/schema.sql`); while you type, the app checks it live and offers free alternatives (`ana2`, `ana_2`, …). Usernames are lowercase, so "Ana" and "ana" are the same name. Display names don't have to be unique: friends are always added by username, and lists show the `@username` next to the name. You can change both in Settings → Account; friendships stay, because they're stored by account, not by name.
 
 **What Focus Social shares, and with whom:** per study day your focus time, completed focus blocks and focus score; while a session runs, its phase, end time and label. Only you and friends you've accepted can read it (row-level security in [`supabase/schema.sql`](supabase/schema.sql)). Apps, sites, window titles, events and blocks never leave the PC.
 

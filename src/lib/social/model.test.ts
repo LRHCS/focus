@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { friendLists, liveFromTimer, liveText, statsFromSeries, weekStart, weeklyRanking, type DayStat, type Profile } from "./model";
+import { cleanUsername, friendLists, liveFromTimer, liveText, statsFromSeries, suggestUsernames, USERNAME, weekStart, weeklyRanking, type DayStat, type Profile } from "./model";
 
 const p = (id: string, username = id): Profile => ({ id, username, display_name: null });
 const stat = (user_id: string, day: string, min: number, score: number | null = 80, pomodoros = 1): DayStat => ({ user_id, day, focus_ms: min * 60_000, pomodoros, score });
@@ -90,5 +90,19 @@ describe("statsFromSeries", () => {
       { day: "2026-11-28", focusMs: 1_500_000, focusMin: 25, score: 90, focusBlocks: 1, sessions: 1 },
     ];
     expect(statsFromSeries(series)).toEqual([{ day: "2026-11-28", focus_ms: 1_500_000, pomodoros: 1, score: 90 }]);
+  });
+});
+
+describe("usernames", () => {
+  it("cleans typed text", () => {
+    expect(cleanUsername("Ana Müller!")).toBe("ana_m_ller_");
+    expect(cleanUsername("x".repeat(30))).toHaveLength(20);
+  });
+
+  it("suggests free alternatives that stay valid", () => {
+    expect(suggestUsernames("ana", new Set())).toEqual(["ana2", "ana_2", "ana3"]);
+    expect(suggestUsernames("ana", new Set(["ana2", "ana_2"]))).toEqual(["ana3", "ana_3", "ana4"]);
+    const long = suggestUsernames("a".repeat(20), new Set());
+    expect(long.every((u) => USERNAME.test(u))).toBe(true);
   });
 });

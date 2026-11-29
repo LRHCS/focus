@@ -106,7 +106,10 @@ export const social = {
   myProfile: async (id: string) => (await run(supabase.from("profiles").select(PROFILE).eq("id", id).maybeSingle())) as Profile | null,
   createProfile: (id: string, username: string, display_name: string | null) =>
     run(supabase.from("profiles").insert({ id, username, display_name })),
-  updateProfile: (id: string, display_name: string | null) => run(supabase.from("profiles").update({ display_name }).eq("id", id)),
+  updateProfile: (id: string, changes: { username?: string; display_name?: string | null }) => run(supabase.from("profiles").update(changes).eq("id", id)),
+  /** Which of these usernames are already in use (one query). */
+  usernamesTaken: async (names: string[]) =>
+    new Set(names.length ? ((await run(supabase.from("profiles").select("username").in("username", names))) as { username: string }[]).map((r) => r.username) : []),
   profiles: async (ids: string[]) => (ids.length ? ((await run(supabase.from("profiles").select(PROFILE).in("id", ids))) as Profile[]) : []),
   friendships: async () => (await run(supabase.from("friendships").select("requester, addressee, status"))) as Friendship[],
 

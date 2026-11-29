@@ -1,47 +1,31 @@
 /**
- * Focus Social (milestone 11): find friends, this week's ranking by focus
- * time, and who is studying right now. Only in the Social build; signing in
- * happens on the AuthGate screen before the app shows.
+ * Focus Social (milestone 11): find friends, this week's ranking by focus time,
+ * and who is studying right now. Only in the Social build; signing in happens
+ * on the login screen (lib/social/Login.tsx) before the app shows.
  */
 import { useEffect, useState } from "react";
-import { Check, LogOut, RefreshCw, UserPlus, X } from "lucide-react";
-import { Button, PageHeader, Panel, Section, TextInput, useConfirm } from "../components/ui";
+import { Check, RefreshCw, UserPlus, X } from "lucide-react";
+import { Button, PageHeader, Section, TextInput, useConfirm } from "../components/ui";
 import { dayKey } from "../lib/aggregate";
 import { formatDuration } from "../lib/session";
 import { useScoreSettings } from "../lib/settings";
 import { useNow } from "../lib/timer";
-import { auth, configured, social, useSession } from "../lib/social/api";
+import { useAccount } from "../lib/social/account";
+import { social } from "../lib/social/api";
 import { friendLists, liveText, nameOf, USERNAME, weekStart, weeklyRanking, type DayStat, type Friendship, type LiveRow, type Profile } from "../lib/social/model";
 
 export default function FriendsPage() {
-  const session = useSession();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const me = session?.user.id;
-
-  // AuthGate only shows the app once you're signed in with a profile.
-  useEffect(() => {
-    if (me) social.myProfile(me).then(setProfile, () => setProfile(null));
-  }, [me]);
-
-  const account = profile && (
-    <div className="flex items-center gap-3">
-      <span className="font-mono text-[13px] text-muted">@{profile.username}</span>
-      <Button variant="ghost" icon={LogOut} onClick={() => auth.signOut()}>
-        Sign out
-      </Button>
-    </div>
-  );
+  const { profile } = useAccount(); // always set here: the login gate comes first
   return (
     <>
-      <PageHeader index="07" section="Friends" title="Study with friends" description="Your focus time, score and live status, shared only with friends you accept." action={account} />
-      {!configured ? (
-        <Panel className="px-6 py-8">
-          <div className="label">Not set up</div>
-          <p className="mt-2 text-muted">This build has no Supabase project. Fill in .env.social.local (see the README, “Focus Social”) and build again.</p>
-        </Panel>
-      ) : (
-        profile && <Social me={profile} />
-      )}
+      <PageHeader
+        index="07"
+        section="Friends"
+        title="Study with friends"
+        description="Your focus time, score and live status, shared only with friends you accept."
+        action={profile && <span className="font-mono text-[13px] text-muted">@{profile.username}</span>}
+      />
+      {profile && <Social me={profile} />}
     </>
   );
 }

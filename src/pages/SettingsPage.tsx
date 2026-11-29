@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, Download, Eye, EyeOff, RefreshCw } from "lucide-react";
@@ -11,14 +11,19 @@ import { iconSvg, styledIconSvg, type IconStyle } from "../lib/icon";
 import { ACCENT_PRESETS, broadcastAccent, broadcastIconStyle, isHex, useAccent, useIconStyle } from "../lib/theme";
 import { useNow } from "../lib/timer";
 
+const SOCIAL = import.meta.env.VITE_SOCIAL === "1";
+/** Only bundled in the Social build (Vite drops the import otherwise). */
+const AccountSettings = SOCIAL ? lazy(() => import("../lib/social/AccountSettings")) : null;
+
 const TABS = [
+  ...(SOCIAL ? [{ value: "account", label: "Account" } as const] : []),
   { value: "general", label: "General" },
   { value: "tracking", label: "Tracking" },
   { value: "score", label: "Focus score" },
   { value: "notion", label: "Notion" },
   { value: "data", label: "Data" },
 ] as const;
-type Tab = (typeof TABS)[number]["value"];
+type Tab = (typeof TABS)[number]["value"] | "account";
 
 export default function SettingsPage() {
   const [tab, setTab] = useRemembered<Tab>("settings-tab", "general", TABS.map((t) => t.value));
@@ -28,6 +33,12 @@ export default function SettingsPage() {
       <Tabs tabs={[...TABS]} value={tab} onChange={setTab} />
 
       <div role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === "account" && AccountSettings && (
+          <Suspense fallback={null}>
+            <AccountSettings />
+          </Suspense>
+        )}
+
         {tab === "general" && (
           <>
             <Section title="Appearance">

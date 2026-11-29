@@ -100,3 +100,27 @@ export function statsFromSeries(series: DayPoint[]): Omit<DayStat, "user_id">[] 
     .filter((p) => p.focusMs > 0)
     .map((p) => ({ day: p.day, focus_ms: Math.min(86_400_000, Math.round(p.focusMs)), pomodoros: p.focusBlocks, score: p.score }));
 }
+
+/** Turn typed text into a valid-looking username: lowercase, other characters → "_", max 20. */
+export function cleanUsername(raw: string): string {
+  return raw.toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 20);
+}
+
+/**
+ * Free alternatives when a username is taken: "ana" → "ana2", "ana3", … and
+ * "ana_1"… (shortened so they stay within 20 characters). `taken` = names
+ * known to be in use.
+ */
+export function suggestUsernames(base: string, taken: Set<string>, count = 3): string[] {
+  const b = cleanUsername(base).replace(/_+$/, "") || "user";
+  const out: string[] = [];
+  for (let n = 2; out.length < count && n < 100; n++) {
+    for (const candidate of [`${b.slice(0, 20 - String(n).length)}${n}`, `${b.slice(0, 19 - String(n).length)}_${n}`]) {
+      if (out.length < count && USERNAME.test(candidate) && !taken.has(candidate) && !out.includes(candidate)) out.push(candidate);
+    }
+  }
+  return out;
+}
+
+/** Candidates to check before suggesting (one query for all of them). */
+export const suggestionCandidates = (base: string) => suggestUsernames(base, new Set(), 12);

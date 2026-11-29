@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { BarChart3, CalendarDays, Lightbulb, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Timer, Users, type LucideIcon } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { BarChart3, CalendarDays, Lightbulb, Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, Users, X, type LucideIcon } from "lucide-react";
 import { ConfirmProvider, Kbd } from "./components/ui";
-import { TitleBar } from "./components/TitleBar";
 import { updateAppIcon } from "./lib/appIcon";
 import { useAccent, useIconStyle } from "./lib/theme";
 import { syncPending } from "./lib/tasks";
@@ -20,8 +20,7 @@ import SettingsPage from "./pages/SettingsPage";
  *  constant, so in the offline build the social code below is dropped entirely. */
 const SOCIAL = import.meta.env.VITE_SOCIAL === "1";
 const FriendsPage = SOCIAL ? lazy(() => import("./pages/FriendsPage")) : null;
-const SocialSync = SOCIAL ? lazy(() => import("./lib/social/Sync")) : null;
-const AuthGate = SOCIAL ? lazy(() => import("./components/social/AuthGate")) : null;
+const SocialGate = SOCIAL ? lazy(() => import("./lib/social/Gate")) : null;
 
 type Page = "session" | "today" | "history" | "insights" | "friends" | "rules" | "settings";
 const PAGES: { id: Page; label: string; icon: LucideIcon }[] = [
@@ -108,8 +107,17 @@ export default function MainApp() {
     setPage(p);
     setReportId(null);
   };
+  // After "Sign in with Notion" + "Set up tasks": Settings opens on its Notion tab.
+  const openNotionSettings = () => {
+    try {
+      localStorage.setItem("settings-tab", "notion");
+    } catch {
+      /* falls back to the last tab */
+    }
+    go("settings");
+  };
 
-  const app = (
+  const layout = (
     <div className="flex h-full">
       <Sidebar
         page={reportId === null ? page : null}
@@ -151,26 +159,15 @@ export default function MainApp() {
 
   return (
     <ConfirmProvider>
-      {SocialSync && (
+      {/* Focus Social: the login screen covers the window until you're signed in. */}
+      {SocialGate ? (
         <Suspense fallback={null}>
-          <SocialSync
-            onOpenNotion={() => {
-              try {
-                localStorage.setItem("settings-tab", "notion"); // Settings opens on its Notion tab
-              } catch {
-                /* falls back to the last tab */
-              }
-              go("settings");
-            }}
-          />
-        </Suspense>
-      )}
-      {AuthGate ? (
-        <Suspense fallback={null}>
-          <AuthGate>{app}</AuthGate>
+          <SocialGate titleBar={<TitleBar />} onOpenNotion={openNotionSettings}>
+            {layout}
+          </SocialGate>
         </Suspense>
       ) : (
-        app
+        layout
       )}
     </ConfirmProvider>
   );
@@ -273,5 +270,39 @@ function RunningBadge({ state, collapsed, onClick }: { state: NonNullable<TimerS
       </div>
       <div className="mt-1 font-mono text-[20px] font-medium tabular-nums">{clock}</div>
     </button>
+  );
+}
+
+/** Replaces the Windows title bar: drag area + minimise / maximise / close. */
+function TitleBar() {
+  const win = getCurrentWindow();
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    win.isMaximized().then(setMaximized);
+    const unlisten = win.onResized(() => win.isMaximized().then(setMaximized));
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
+
+  const btn = "flex h-10 w-11 items-center justify-center text-faint transition-colors hover:bg-hover hover:text-fg";
+  return (
+    <div data-tauri-drag-region className="relative z-10 flex h-10 shrink-0 justify-end">
+      <button className={btn} onClick={() => win.minimize()} aria-label="Minimise">
+        <Minus size={15} strokeWidth={1.5} />
+      </button>
+      <button className={btn} onClick={() => win.toggleMaximize()} aria-label={maximized ? "Restore" : "Maximise"}>
+        {maximized ? <Copy size={12} strokeWidth={1.5} className="-scale-x-100" /> : <Square size={11} strokeWidth={1.5} />}
+      </button>
+      {/* Close only hides the window; the app keeps running in the tray. */}
+      <button
+        className="flex h-10 w-11 items-center justify-center text-faint transition-colors hover:bg-[#e81123] hover:text-white"
+        onClick={() => win.close()}
+        aria-label="Close to tray"
+      >
+        <X size={16} strokeWidth={1.5} />
+      </button>
+    </div>
   );
 }
