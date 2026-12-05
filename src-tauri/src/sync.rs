@@ -310,6 +310,25 @@ pub fn device_id(conn: &Connection) -> Result<String, String> {
     Ok(id)
 }
 
+/// This PC's data syncs with one account: the first one that syncs here. Another
+/// account signed in later gets nothing (else two people sharing a PC would
+/// copy each other's rules, settings and imported sessions into their accounts).
+/// Returns whether `user` is that account.
+pub fn claim_account(conn: &Connection, user: &str) -> Result<bool, String> {
+    if user.is_empty() || user.len() > 64 {
+        return Err("bad account id".into());
+    }
+    let owner = db::get_setting(conn, "sync_account").map_err(|e| e.to_string())?;
+    match owner.as_ref().and_then(|v| v.as_str()) {
+        Some(owner) => Ok(owner == user),
+        None => {
+            conn.execute("INSERT INTO settings (key, value) VALUES ('sync_account', ?1)", [serde_json::json!(user).to_string()])
+                .map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+    }
+}
+
 /// "Now" as SQLite sees it (for tests: change times written by db.rs).
 #[cfg(test)]
 fn sql_now(conn: &Connection) -> i64 {
@@ -450,6 +469,15 @@ mod tests {
         let new = SyncedSetting { updated_at: i64::MAX, ..old };
         assert!(apply_setting(&conn, &new).unwrap());
         assert_eq!(db::get_setting(&conn, "accent_color").unwrap(), Some(serde_json::json!("#fbbf24")));
+    }
+
+    #[test]
+    fn data_here_syncs_with_one_account_only() {
+        let conn = mem();
+        assert!(claim_account(&conn, "ana").unwrap());
+        assert!(claim_account(&conn, "ana").unwrap());
+        assert!(!claim_account(&conn, "ben").unwrap(), "a second account gets nothing");
+        assert!(settings_changed_since(&conn, -1).unwrap().is_empty(), "the owner itself doesn't sync");
     }
 
     #[test]

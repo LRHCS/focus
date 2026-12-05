@@ -102,6 +102,8 @@ Both use the same data folder, so switching keeps your history. They share one i
 
 **Block on this PC while another one focuses** (Settings → Account, off by default, per PC): while a focus block runs on another PC signed in to the same account, this PC blocks distraction apps and sites too, within about 20 s. It tracks nothing and starts no session, so these blocks aren't logged anywhere; "Override" still works after 5 s and lasts for that focus block. Each PC says whether it's focusing in `device_status` (until when, renewed every minute); one that hasn't been heard from for 3 minutes counts as not focusing.
 
+**One account per PC:** a PC's data syncs with the first account that syncs on it. If someone else signs in there, nothing syncs for them (Settings → Account says so), so two people sharing a PC never copy each other's data into their accounts.
+
 Only you can read your data: every table has row-level security `user_id = auth.uid()` ([`supabase/schema.sql`](supabase/schema.sql)).
 
 ### Set up the backend (once)

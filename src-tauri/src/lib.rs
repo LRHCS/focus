@@ -850,6 +850,12 @@ fn confirm_auto_rules(state: State<AppState>) -> Result<(), String> {
 
 // ---------- device sync (Focus Social; the cloud side is src/lib/social/deviceSync.ts) ----------
 
+/// Whether `user` may sync this PC's data (see sync::claim_account).
+#[tauri::command]
+fn sync_claim_account(state: State<AppState>, user: String) -> Result<bool, String> {
+    sync::claim_account(&state.db.lock().unwrap(), &user)
+}
+
 #[tauri::command]
 fn sync_device_id(state: State<AppState>) -> Result<String, String> {
     sync::device_id(&state.db.lock().unwrap())
@@ -1300,6 +1306,7 @@ pub fn run() {
             resolve_block,
             tag_block,
             confirm_auto_rules,
+            sync_claim_account,
             sync_device_id,
             sync_sessions_to_upload,
             sync_mark_uploaded,

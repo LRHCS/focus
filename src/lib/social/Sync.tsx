@@ -5,14 +5,14 @@
  * Notion access for tasks, and syncs with your other PCs (deviceSync.ts) every minute
  * and right after a session ends.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useConfirm } from "../../components/ui";
 import { notion } from "../notion";
 import { useAccount } from "./account";
 import { useOAuthCallback } from "./api";
-import { otherPcFocusUntil, publishFocus, syncNow } from "./deviceSync";
+import { markSyncFailed, otherPcFocusUntil, publishFocus, syncNow } from "./deviceSync";
 import { getSetting } from "../settings";
 import type { TimerState } from "../timer";
 
@@ -44,7 +44,18 @@ export default function SocialSync({ onOpenNotion }: { onOpenNotion: () => void 
     }
   });
 
-  const user = useAccount().session?.user.id;
+  // Only the account this PC's data belongs to syncs (sync.rs claim_account).
+  const signedIn = useAccount().session?.user.id;
+  const [user, setUser] = useState<string>();
+  useEffect(() => {
+    setUser(undefined);
+    if (!signedIn) return;
+    invoke<boolean>("sync_claim_account", { user: signedIn }).then((mine) => {
+      if (mine) setUser(signedIn);
+      else markSyncFailed("This PC's data already syncs with another Focus account. Sign in with that one to sync here.");
+    });
+  }, [signedIn]);
+
   useEffect(() => {
     if (!user) return;
     const sync = () => syncNow(user).catch((e) => console.error("sync failed", e));

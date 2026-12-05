@@ -174,12 +174,14 @@ export async function syncNow(user: string): Promise<void> {
     await downloadChanges(user);
     localStorage.setItem("focus.sync.status", JSON.stringify({ at: Date.now(), error: null }));
   } catch (e) {
-    localStorage.setItem("focus.sync.status", JSON.stringify({ at: Date.now(), error: String(e) }));
+    markSyncFailed(String(e));
     throw e;
   } finally {
     running = false;
   }
 }
+
+export const markSyncFailed = (error: string) => localStorage.setItem("focus.sync.status", JSON.stringify({ at: Date.now(), error }));
 
 /** When the last sync ran and how it went (Settings → Account). */
 export function lastSync(): { at: number; error: string | null } | null {
