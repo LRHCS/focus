@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ArrowLeft, ShieldAlert, Unlock } from "lucide-react";
+import { ArrowLeft, BookOpen, Circle, ShieldAlert, Unlock } from "lucide-react";
 import { Button, Kbd } from "./components/ui";
 import { useAccent } from "./lib/theme";
 import { useNow } from "./lib/timer";
@@ -9,7 +9,7 @@ import { useNow } from "./lib/timer";
 /** Mirrors `blocker::Pending` in src-tauri/src/blocker.rs. */
 type Pending = { kind: "app" | "site"; target: string; session_id: number; phase_id: number; shown_at: number };
 
-const OVERRIDE_DELAY_MS = 10_000;
+const OVERRIDE_DELAY_MS = 5_000; // same as blocker::OVERRIDE_DELAY_MS
 
 /** Full-screen, semi-transparent block screen shown over a blocked app. */
 export default function OverlayApp() {
@@ -39,6 +39,12 @@ export default function OverlayApp() {
 
   const resolve = (outcome: "returned" | "overrode") =>
     invoke("resolve_block", { outcome })
+      .then(() => setBlock(null))
+      .catch((e) => setError(String(e)));
+
+  // Not a distraction after all: allow it from now on (a rule, changeable in Rules).
+  const tag = (category: "learning" | "neutral") =>
+    invoke("tag_block", { category })
       .then(() => setBlock(null))
       .catch((e) => setError(String(e)));
 
@@ -86,6 +92,16 @@ export default function OverlayApp() {
             <span className="relative">{waitMs > 0 ? `Override in ${seconds}s` : "Override for 5 min"}</span>
           </Button>
         </div>
+        <div className="mt-8 flex items-center gap-2 border-t border-line pt-5 text-[13px] text-[#8b97ab]">
+          <span className="mr-1">Not a distraction? Tag it as</span>
+          <Button variant="ghost" icon={BookOpen} onClick={() => tag("learning")}>
+            Learning
+          </Button>
+          <Button variant="ghost" icon={Circle} onClick={() => tag("neutral")}>
+            Neutral
+          </Button>
+        </div>
+        <p className="mt-1 text-[12px] text-[#566174]">It won't be blocked again. Change it any time on the Rules page.</p>
         {error && <p className="mt-4 text-[13px] text-danger">{error}</p>}
       </div>
     </div>

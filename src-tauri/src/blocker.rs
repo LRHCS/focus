@@ -4,8 +4,10 @@
 //! - A target (app or site) is blocked if its rule doesn't allow it in focus,
 //!   unless there's an override for it.
 //! - Override = 5 minutes for that one target, or until the focus phase ends,
-//!   whichever comes first. It can only be taken 10 s after the block appeared
+//!   whichever comes first. It can only be taken 5 s after the block appeared
 //!   (enforced here, not just by the button's countdown).
+//! - Or tag the target as Learning / Neutral right on the block screen: that
+//!   saves a rule allowing it (lib.rs), and the block goes away at once.
 //!
 //! Pure logic, no windows or HTTP, so it's unit-tested below.
 
@@ -13,7 +15,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 
 pub const OVERRIDE_MS: i64 = 5 * 60_000;
-pub const OVERRIDE_DELAY_MS: i64 = 10_000;
+pub const OVERRIDE_DELAY_MS: i64 = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -35,7 +37,7 @@ impl TargetKind {
 pub enum Outcome {
     /// "Back to work"
     Returned,
-    /// "Override" (after the 10 s wait)
+    /// "Override" (after the 5 s wait)
     Overrode,
 }
 
@@ -117,11 +119,21 @@ impl Blocks {
     fn finish(&mut self, p: Pending, outcome: Outcome, now: i64) -> Result<Pending, (Pending, String)> {
         if outcome == Outcome::Overrode {
             if now - p.shown_at < OVERRIDE_DELAY_MS {
-                return Err((p, "Override is available 10 s after the block appears.".into()));
+                return Err((p, "Override is available 5 s after the block appears.".into()));
             }
             self.overrides.insert(key(p.kind, &p.target), (p.phase_id, now + OVERRIDE_MS));
         }
         Ok(p)
+    }
+
+    /// The app overlay was tagged Learning / Neutral: drop it without a wait.
+    pub fn take_app(&mut self) -> Option<Pending> {
+        self.app.take()
+    }
+
+    /// A site's block page was tagged Learning / Neutral.
+    pub fn take_site(&mut self, domain: &str) -> Option<Pending> {
+        self.sites.remove(&domain.to_lowercase())
     }
 
     /// Focus ended (break, pause or session end): drop shown blocks without
@@ -152,12 +164,12 @@ mod tests {
     }
 
     #[test]
-    fn override_needs_the_10_second_wait() {
+    fn override_needs_the_5_second_wait() {
         let mut b = Blocks::default();
         b.app = Some(pending(App, "steam.exe", 1, T0));
-        assert!(b.resolve_app(Outcome::Overrode, T0 + 9_999).is_err());
+        assert!(b.resolve_app(Outcome::Overrode, T0 + 4_999).is_err());
         assert!(b.app.is_some(), "overlay stays after a too-early override");
-        assert!(b.resolve_app(Outcome::Overrode, T0 + 10_000).is_ok());
+        assert!(b.resolve_app(Outcome::Overrode, T0 + 5_000).is_ok());
         assert!(b.app.is_none());
     }
 
@@ -199,6 +211,17 @@ mod tests {
         assert!(b.resolve_site("YouTube.com", Outcome::Overrode, T0 + 10_000).is_ok());
         assert!(b.resolve_site("youtube.com", Outcome::Returned, T0 + 11_000).is_err(), "already resolved");
         assert!(!b.should_block(Some(1), false, Site, "youtube.com", T0 + 11_000));
+    }
+
+    #[test]
+    fn tagging_takes_the_block_at_once() {
+        let mut b = Blocks::default();
+        b.app = Some(pending(App, "obsidian.exe", 1, T0));
+        assert_eq!(b.take_app().unwrap().target, "obsidian.exe");
+        assert!(b.app.is_none());
+        b.site_shown(pending(Site, "coursera.org", 1, T0));
+        assert!(b.take_site("Coursera.org").is_some());
+        assert!(b.take_site("coursera.org").is_none(), "only once");
     }
 
     #[test]

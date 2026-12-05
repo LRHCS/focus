@@ -1,9 +1,10 @@
-// Block page: "Back to work" leaves the site, "Override" (after 10 s) opens it
+// Block page: "Back to work" leaves the site, "Override" (after 5 s) opens it
 // for 5 minutes. Both choices are reported to the app, which logs them.
+// "Learning" / "Neutral" tag the site in the app so it's never blocked again.
 
 import { API, getToken } from "./api.js";
 
-const OVERRIDE_DELAY_MS = 10_000;
+const OVERRIDE_DELAY_MS = 5_000;
 
 const params = new URLSearchParams(location.search);
 const domain = params.get("domain") ?? "";
@@ -54,6 +55,17 @@ document.getElementById("back").addEventListener("click", async () => {
     chrome.tabs.remove(tab.id);
   }
 });
+
+for (const [id, category] of [["tag-learning", "learning"], ["tag-neutral", "neutral"]]) {
+  document.getElementById(id).addEventListener("click", async () => {
+    try {
+      await report(category);
+      location.replace(original);
+    } catch (e) {
+      error.textContent = `Couldn't reach the Focus app: ${e.message}`;
+    }
+  });
+}
 
 overrideBtn.addEventListener("click", async () => {
   try {

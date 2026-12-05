@@ -177,10 +177,17 @@ struct BlockChoice {
     outcome: String,
 }
 
-/// The block page reports "Back to work" or "Override". Overriding is refused
-/// (409) until 10 s after the block appeared.
+/// The block page reports "Back to work", "Override" (refused with 409 until
+/// 5 s after the block appeared), or "learning" / "neutral": tag the site so
+/// it's allowed from now on (nothing is logged; it wasn't a distraction).
 async fn post_block(State(app): State<AppHandle>, headers: HeaderMap, Json(choice): Json<BlockChoice>) -> Result<StatusCode, (StatusCode, String)> {
     check(&app, &headers).map_err(|s| (s, String::new()))?;
+    if matches!(choice.outcome.as_str(), "learning" | "neutral") {
+        let state = app.state::<AppState>();
+        state.blocks.lock().unwrap().take_site(&choice.domain);
+        crate::tag_allowed(&state, classify::RuleKind::Domain, &choice.domain, &choice.outcome).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let outcome = match choice.outcome.as_str() {
         "returned" => Outcome::Returned,
         "overrode" => Outcome::Overrode,

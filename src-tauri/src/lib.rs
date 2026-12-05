@@ -413,7 +413,7 @@ fn get_active_block(state: State<AppState>) -> Option<blocker::Pending> {
     state.blocks.lock().unwrap().app.clone()
 }
 
-/// "Back to work" (minimises the app) or "Override" (allowed 10 s after the block).
+/// "Back to work" (minimises the app) or "Override" (allowed 5 s after the block).
 #[tauri::command]
 fn resolve_block(app: AppHandle, outcome: String) -> Result<(), String> {
     let outcome = parse_outcome(&outcome)?;
@@ -841,6 +841,33 @@ fn delete_rule(state: State<AppState>, id: i64) -> Result<(), String> {
 
 /// One-click classify from the report / rules page. Learning is allowed during
 /// focus, everything else isn't (you can change that on the Rules page).
+/// Block screen → "Learning" / "Neutral": a rule that allows the target during
+/// focus from now on. Only these two; tagging something a distraction there
+/// makes no sense. Used by the app overlay and the extension's block page.
+pub(crate) fn tag_allowed(state: &AppState, kind: classify::RuleKind, pattern: &str, category: &str) -> Result<(), String> {
+    let category = match category {
+        "learning" => classify::Category::Learning,
+        "neutral" => classify::Category::Neutral,
+        _ => return Err(format!("can't tag as {category}")),
+    };
+    let pattern = clean_pattern(pattern)?;
+    db::upsert_rule(&state.db.lock().unwrap(), kind, &pattern, category, true, now_ms()).map_err(to_err)?;
+    rules_changed(state)
+}
+
+/// The app overlay's "Learning" / "Neutral" buttons: allow the app and close the overlay.
+#[tauri::command]
+fn tag_block(app: AppHandle, category: String) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let pending = state.blocks.lock().unwrap().take_app().ok_or("no app is blocked right now")?;
+    if let Err(e) = tag_allowed(&state, classify::RuleKind::App, &pending.target, &category) {
+        state.blocks.lock().unwrap().app = Some(pending); // keep the overlay up
+        return Err(e);
+    }
+    close_overlay(&app);
+    Ok(())
+}
+
 #[tauri::command]
 fn classify_target(
     state: State<AppState>,
@@ -1215,6 +1242,7 @@ pub fn run() {
             list_unclassified,
             get_active_block,
             resolve_block,
+            tag_block,
             get_range,
             export_csv,
             open_sign_in,
