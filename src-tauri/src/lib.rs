@@ -70,6 +70,8 @@ struct AppState {
     /// Focus Social: until when another of your PCs is in a focus block, if
     /// "block on my other PCs" is on here (set by the app, `set_other_pc_focus`).
     other_pc_focus: Mutex<Option<i64>>,
+    /// The newer version the last update check found; only that one can be installed.
+    offered_update: Mutex<Option<String>>,
 }
 
 const KEEP_BACKUPS: usize = 14;
@@ -1013,7 +1015,9 @@ async fn notion_connect(secret: String) -> Result<String, String> {
 /// The latest release on GitHub, if it's newer than this app.
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<update::Release>, String> {
-    update::check(&app.package_info().version.to_string()).await
+    let release = update::check(&app.package_info().version.to_string()).await?;
+    *app.state::<AppState>().offered_update.lock().unwrap() = release.as_ref().map(|r| r.version.clone());
+    Ok(release)
 }
 
 /// Download the installer of `version` (offline or Social, like this app),
@@ -1023,8 +1027,9 @@ async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
     if app.state::<AppState>().timer.lock().unwrap().snapshot(now_ms()).is_some() {
         return Err("End your session first; installing closes Focus.".into());
     }
-    if !update::is_newer(&version, &app.package_info().version.to_string()) {
-        return Err("That's not a newer version.".into());
+    // Only the version GitHub just offered (check_update), never any other.
+    if app.state::<AppState>().offered_update.lock().unwrap().as_deref() != Some(version.as_str()) {
+        return Err("That's not the update GitHub offered.".into());
     }
     let path = update::download(&version, cfg!(feature = "social")).await?;
     update::run_installer(&path)?;
@@ -1229,6 +1234,7 @@ pub fn run() {
                 data_dir: dir.clone(),
                 icon_path: Mutex::new(None),
                 other_pc_focus: Mutex::new(None),
+                offered_update: Mutex::new(None),
             });
             backup_db(&app.state::<AppState>());
 

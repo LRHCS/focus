@@ -92,8 +92,20 @@ pub async fn download(version: &str, social: bool) -> Result<std::path::PathBuf,
     if bytes.len() > MAX_INSTALLER_BYTES || !bytes.starts_with(&MSI_MAGIC) {
         return Err("The download isn't a Windows installer.".into());
     }
-    let path = std::env::temp_dir().join(&name);
-    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    // A new folder with a random name, and a file that must not exist yet, so
+    // nothing planted in the temp folder beforehand can be run instead.
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).map_err(|e| e.to_string())?;
+    let dir = std::env::temp_dir().join(format!("focus-update-{}", random.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(&name);
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut f| f.write_all(&bytes))
+        .map_err(|e| e.to_string())?;
     Ok(path)
 }
 
