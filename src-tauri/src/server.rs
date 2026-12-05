@@ -11,7 +11,7 @@
 //!   POST /tab   ← the active tab's domain + title, and whether any tab plays audio
 //!               → { block: true } if the extension should show its block page
 //!   POST /block ← the choice made on the block page ("returned" / "overrode")
-//!   GET  /auth/callback?code=… (Focus Social build only) ← the browser comes
+//!   GET  /auth/callback?code=… ← the browser comes
 //!               back here after "Sign in with Google/GitHub"; the code goes to
 //!               the main window, which trades it for a session (PKCE, so the
 //!               code is useless to anyone else). No token needed: it's a redirect.
@@ -206,14 +206,11 @@ async fn post_block(State(app): State<AppHandle>, headers: HeaderMap, Json(choic
     Ok(StatusCode::NO_CONTENT)
 }
 
-// Used by the Social build's callback route (and the tests).
-#[cfg_attr(not(feature = "social"), allow(dead_code))]
 /// A Supabase PKCE auth code: a UUID-like string. Anything else is ignored.
 fn is_auth_code(code: &str) -> bool {
     (8..=200).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-#[cfg_attr(not(feature = "social"), allow(dead_code))]
 /// Page the browser shows after signing in.
 fn callback_page(ok: bool) -> String {
     let (title, text) = if ok {
@@ -228,7 +225,7 @@ fn callback_page(ok: bool) -> String {
     )
 }
 
-#[cfg(feature = "social")]
+/// Where the browser comes back after "Sign in with Google / GitHub / Notion".
 async fn auth_callback(
     State(app): State<AppHandle>,
     axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -247,11 +244,9 @@ pub async fn run(app: AppHandle) {
     let router = Router::new()
         .route("/state", get(get_state))
         .route("/tab", post(post_tab))
-        .route("/block", post(post_block));
-    // `#[cfg]` on a statement: this line only exists in the Social build.
-    #[cfg(feature = "social")]
-    let router = router.route("/auth/callback", get(auth_callback));
-    let router = router.with_state(app.clone());
+        .route("/block", post(post_block))
+        .route("/auth/callback", get(auth_callback))
+        .with_state(app.clone());
     loop {
         match tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await {
             Ok(listener) => {

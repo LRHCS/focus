@@ -1,5 +1,5 @@
 /**
- * Focus Social: device sync, the cloud side (the database side is
+ * Device sync (when signed in), the cloud side (the database side is
  * src-tauri/src/sync.rs). Runs every minute while you're signed in:
  *
  * 1. Upload this PC's finished sessions (no event log; the score goes along).

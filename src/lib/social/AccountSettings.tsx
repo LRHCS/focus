@@ -1,19 +1,21 @@
-/** Focus Social: Settings → Account (who's signed in, sign out). */
+/** Settings → Account: sign in, or (signed in) sync status, the block option and sign out. */
 import { LogOut } from "lucide-react";
 import { Button, Row, Rows, Section, Switch, useConfirm } from "../../components/ui";
 import { useSetting } from "../settings";
 import { useAccount } from "./account";
 import { auth } from "./api";
 import { lastSync } from "./deviceSync";
+import { SignInSection } from "./Login";
 
 export default function AccountSettings() {
   const { session } = useAccount();
   const confirm = useConfirm();
   const blockWithOthers = useSetting("block_with_other_pcs", false);
-  if (!session) return null;
+  if (session === undefined) return null; // still loading
+  if (!session) return <SignInSection />;
 
   const signOut = async () => {
-    if (await confirm({ title: "Sign out?", message: "The app shows the sign-in screen until you sign in again. Your sessions on this PC stay.", confirmLabel: "Sign out", danger: false }))
+    if (await confirm({ title: "Sign out?", message: "Syncing with your other PCs stops until you sign in again. Everything on this PC stays.", confirmLabel: "Sign out", danger: false }))
       auth.signOut();
   };
 

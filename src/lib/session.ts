@@ -10,7 +10,7 @@ export type SessionRow = {
   focus_min: number;
   break_min: number;
   task_label: string | null;
-  /** "<device>:<id>" when the session was recorded on another PC (Focus Social sync). */
+  /** "<device>:<id>" when the session was recorded on another PC (sync when signed in). */
   origin: string | null;
   /** That session's score, computed there (its event log stays there). */
   remote_score: RemoteScore | null;

@@ -67,7 +67,7 @@ struct AppState {
     data_dir: std::path::PathBuf,
     /// The current app icon as an .ico file (accent or mono), for pinned taskbar buttons.
     icon_path: Mutex<Option<std::path::PathBuf>>,
-    /// Focus Social: until when another of your PCs is in a focus block, if
+    /// Signed in: until when another of your PCs is in a focus block, if
     /// "block on my other PCs" is on here (set by the app, `set_other_pc_focus`).
     other_pc_focus: Mutex<Option<i64>>,
     /// The newer version the last update check found; only that one can be installed.
@@ -86,7 +86,7 @@ fn backup_db(state: &AppState) {
 
 /// (session id, phase id) while an unpaused focus phase runs; blocking only
 /// happens then. Without one here, another of your PCs being in a focus block
-/// counts too (Focus Social option; see blocker::other_pc_phase).
+/// counts too (option when signed in; see blocker::other_pc_phase).
 fn focus_phase(state: &AppState, now: i64) -> Option<(i64, i64)> {
     let here = state
         .timer
@@ -851,7 +851,7 @@ fn confirm_auto_rules(state: State<AppState>) -> Result<(), String> {
     db::confirm_auto_rules(&state.db.lock().unwrap()).map_err(to_err)
 }
 
-// ---------- device sync (Focus Social; the cloud side is src/lib/social/deviceSync.ts) ----------
+// ---------- device sync when signed in (the cloud side is src/lib/social/deviceSync.ts) ----------
 
 /// Whether `user` may sync this PC's data (see sync::claim_account).
 #[tauri::command]
@@ -1020,7 +1020,7 @@ async fn check_update(app: AppHandle) -> Result<Option<update::Release>, String>
     Ok(release)
 }
 
-/// Download the installer of `version` (offline or Social, like this app),
+/// Download the installer of `version`,
 /// start it and quit, so Windows can replace the app. Not during a session.
 #[tauri::command]
 async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
@@ -1031,7 +1031,7 @@ async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
     if app.state::<AppState>().offered_update.lock().unwrap().as_deref() != Some(version.as_str()) {
         return Err("That's not the update GitHub offered.".into());
     }
-    let path = update::download(&version, cfg!(feature = "social")).await?;
+    let path = update::download(&version).await?;
     update::run_installer(&path)?;
     app.exit(0);
     Ok(())
@@ -1044,12 +1044,9 @@ fn show_main_window(app: AppHandle) {
 }
 
 /// Open the Supabase sign-in page (Google / GitHub / Notion) in the default browser.
-/// Only that one kind of URL is accepted, and only in the Social build.
+/// Only that one kind of URL is accepted.
 #[tauri::command]
 fn open_sign_in(url: String) -> Result<(), String> {
-    if !cfg!(feature = "social") {
-        return Err("Sign-in is only in Focus Social.".into());
-    }
     if !is_sign_in_url(&url) {
         return Err("not a Supabase sign-in URL".into());
     }

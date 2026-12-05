@@ -1,6 +1,6 @@
 /**
- * Focus Social: who is signed in. One copy for the whole main window (login
- * gate, Settings → Account).
+ * Who is signed in (optional account). One copy for the whole main window
+ * (sync, Settings → Account, Settings → Notion).
  */
 import { createContext, useContext, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";

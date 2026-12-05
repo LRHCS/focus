@@ -1,5 +1,5 @@
 /**
- * Focus Social: background work while the app runs (renders nothing; the main
+ * Account background work while the app runs (renders nothing; the main
  * window only hides when closed, so this keeps going from the tray).
  * Finishes browser sign-ins, after a Notion sign-in offers to use the same
  * Notion access for tasks, and syncs with your other PCs (deviceSync.ts) every minute
@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { useConfirm } from "../../components/ui";
 import { notion } from "../notion";
 import { useAccount } from "./account";
@@ -27,9 +27,10 @@ export default function SocialSync({ onOpenNotion }: { onOpenNotion: () => void 
   const confirm = useConfirm();
 
   // After "Sign in with Notion": offer to use the same Notion access for tasks.
-  useOAuthCallback(async (token) => {
+  useOAuthCallback(async (token, forTasks) => {
     if (await notion.connected()) return; // tasks already connected; keep that
-    const ok = await confirm({
+    // Started from Settings → Notion: you already said yes there.
+    const ok = forTasks || await confirm({
       title: "Sync your Notion tasks too?",
       message: "Focus can use this Notion sign-in to show tasks from the database you shared on Notion's screen, and tick them off. Next you pick the database.",
       confirmLabel: "Set up tasks",
@@ -38,6 +39,7 @@ export default function SocialSync({ onOpenNotion }: { onOpenNotion: () => void 
     if (!ok) return;
     try {
       await invoke("notion_connect", { secret: token });
+      emit("notion-connected");
       onOpenNotion();
     } catch (e) {
       await confirm({ title: "Couldn't connect Notion tasks", message: String(e), confirmLabel: "OK", danger: false });

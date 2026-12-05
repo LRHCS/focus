@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, Download, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { Button, PageHeader, Row, Rows, Section, Segmented, Select, Switch, Tabs, TextInput, useConfirm, useRemembered } from "../components/ui";
@@ -10,20 +11,20 @@ import { useScoreSettings, useSetting } from "../lib/settings";
 import { iconSvg, styledIconSvg, type IconStyle } from "../lib/icon";
 import { ACCENT_PRESETS, broadcastAccent, broadcastIconStyle, isHex, THEMES, useAccent, useIconStyle, type ThemeChoice } from "../lib/theme";
 import { useNow } from "../lib/timer";
+import AccountSettings from "../lib/social/AccountSettings";
+import { useAccount } from "../lib/social/account";
+import { auth, configured } from "../lib/social/api";
 
-const SOCIAL = import.meta.env.VITE_SOCIAL === "1";
-/** Only bundled in the Social build (Vite drops the import otherwise). */
-const AccountSettings = SOCIAL ? lazy(() => import("../lib/social/AccountSettings")) : null;
 
 const TABS = [
-  ...(SOCIAL ? [{ value: "account", label: "Account" } as const] : []),
+  { value: "account", label: "Account" },
   { value: "general", label: "General" },
   { value: "tracking", label: "Tracking" },
   { value: "score", label: "Focus score" },
   { value: "notion", label: "Notion" },
   { value: "data", label: "Data" },
 ] as const;
-type Tab = (typeof TABS)[number]["value"] | "account";
+type Tab = (typeof TABS)[number]["value"];
 
 export default function SettingsPage() {
   const [tab, setTab] = useRemembered<Tab>("settings-tab", "general", TABS.map((t) => t.value));
@@ -33,11 +34,7 @@ export default function SettingsPage() {
       <Tabs tabs={[...TABS]} value={tab} onChange={setTab} />
 
       <div role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {tab === "account" && AccountSettings && (
-          <Suspense fallback={null}>
-            <AccountSettings />
-          </Suspense>
-        )}
+        {tab === "account" && <AccountSettings />}
 
         {tab === "general" && (
           <>
@@ -507,6 +504,7 @@ function IconStyleRow() {
  * the task database, and map its properties. Saved as the "notion_config" setting.
  */
 function NotionSettings() {
+  const account = useAccount();
   const [connected, setConnected] = useState<boolean | null>(null);
   const [secret, setSecret] = useState("");
   const [sources, setSources] = useState<{ id: string; name: string }[]>([]);
@@ -532,6 +530,14 @@ function NotionSettings() {
 
   useEffect(() => {
     notion.connected().then(setConnected);
+    // Connected by a Notion sign-in (Sync.tsx) while this page is open.
+    const unlisten = listen("notion-connected", () => {
+      setConnected(true);
+      setStatus("Connected through your Notion sign-in. Pick the task database.");
+    });
+    return () => {
+      unlisten.then((f) => f());
+    };
   }, []);
   // Once connected: list the databases shared with the integration.
   useEffect(() => {
@@ -554,7 +560,31 @@ function NotionSettings() {
     });
   }, [connected, saved.value]);
 
-  const connect = () =>
+  // Signed out: offer to sign in with Notion instead, which connects the tasks
+  // and also syncs your study between PCs. "Just tasks" connects the secret.
+  const connect = async () => {
+    if (configured && account.session === null) {
+      const signIn = await confirm({
+        title: "Sign in with Notion?",
+        message:
+          "Signing in with Notion connects your tasks and also keeps your sessions, rules and settings in step across your PCs. On Notion's screen, share your task database. Or connect just the tasks with the secret you pasted.",
+        confirmLabel: "Sign in with Notion",
+        cancelLabel: "Just tasks",
+        danger: false,
+      });
+      if (signIn) {
+        run(async () => {
+          await auth.notionWithTasks();
+          setSecret("");
+          setStatus("Finish signing in in your browser. Focus connects the tasks by itself.");
+        });
+        return;
+      }
+    }
+    connectSecret();
+  };
+
+  const connectSecret = () =>
     run(async () => {
       const name = await notion.connect(secret);
       setSecret("");
@@ -602,7 +632,10 @@ function NotionSettings() {
     return (
       <Row
         label="Connect"
-        hint="1. Create an internal integration at notion.so/my-integrations and copy its secret. 2. In Notion, open your task database → ••• → Connections → add the integration. 3. Paste the secret here. It's kept in Windows Credential Manager."
+        hint={
+          status ??
+          "1. Create an internal integration at notion.so/my-integrations and copy its secret. 2. In Notion, open your task database → ••• → Connections → add the integration. 3. Paste the secret here. It's kept in Windows Credential Manager."
+        }
         error={error}
       >
         <span className="flex gap-2">

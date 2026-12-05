@@ -1,6 +1,6 @@
 # Focus
 
-Pomodoro study app for Windows 11 with activity tracking, soft blocking and session insights. Everything stays local (the optional Focus Social build syncs your study between your PCs, see the end). See [PLAN.md](PLAN.md).
+Pomodoro study app for Windows 11 with activity tracking, soft blocking and session insights. Everything stays local unless you sign in (optional), which syncs your study between your PCs (see the end). See [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -18,7 +18,7 @@ Your data lives in `%APPDATA%\ch.focus.app\` (database, daily backups, extension
 
 **Using the app:** the tray icon (Focus dial) has **Start focus** (your default durations), **Open dashboard** and **Quit**. Closing the window only hides it. Export any day or range as CSV in **Settings → Data** (four files: sessions, phases, events, blocks; load with `pd.read_csv(..., encoding="utf-8-sig")`).
 
-**Updates:** when a newer release is on [GitHub](https://github.com/LRHCS/focus/releases), the title bar shows **Update x.y.z**. Clicking it shows the release notes; **Install** downloads the matching installer (offline or Social), opens it and closes Focus. Your data stays. (Not during a session.) Releases need both MSIs attached under their default names (`Focus_<v>_x64_en-US.msi`, `Focus Social_<v>_x64_en-US.msi`) and a tag `v<version>`.
+**Updates:** when a newer release is on [GitHub](https://github.com/LRHCS/focus/releases), the title bar shows **Update x.y.z**. Clicking it shows the release notes; **Install** downloads the installer, opens it and closes Focus. Your data stays. (Not during a session.) Releases need the MSI attached under its default name (`Focus_<v>_x64_en-US.msi`) and a tag `v<version>`; the repository must be public.
 
 ## Development
 
@@ -83,16 +83,13 @@ The one part of the app that uses the internet: it reads task titles, due dates 
 
 Starting a session lists open tasks due in the next 7 days (overdue included), or all open tasks. The ones you pick become a queue. While the session runs, **✓ Done** (main window or mini timer) ticks the task off in Notion and starts the next one. **Skip** moves it to the end of the queue. If Notion can't be reached, Done is saved locally and retried every minute. The report shows focus time per task.
 
-## Focus Social (sign-in and sync between your PCs)
+## Accounts and sync (optional)
 
-There are two installers:
+There's one app and one installer. Without an account, Focus is fully offline (apart from Notion, if you connect it). In **Settings → Account** you can sign in (email, Google, GitHub or Notion); then your study follows you to every PC you sign in on, and you can block distractions on one PC while another one focuses. Settings → Account also shows when it last synced. Signing out stops syncing; everything on the PC stays.
 
-| Installer | What it is |
-|---|---|
-| `Focus_<version>_x64_en-US.msi` | Everything above. Offline apart from Notion; contains no login or sync code at all. |
-| `Focus Social_<version>_x64_en-US.msi` | The same, plus an account: a sign-in screen covers the window until you're signed in, then your study follows you to every PC you sign in on. **Settings → Account** shows when it last synced. |
+**Connecting Notion while signed out:** clicking **Connect** in Settings → Notion asks whether to sign in with Notion. **Sign in with Notion** signs you in and uses that Notion access for tasks too (share your task database on Notion's screen, then pick it in Settings → Notion). **Just tasks** connects only the pasted secret, as before.
 
-Both use the same data folder, so switching keeps your history. They share one installer identity (`upgradeCode` in both Tauri configs): installing one removes the other, so only one Focus is ever installed and running.
+(Up to 1.2.x there was a separate "Focus Social" installer. Installing this version replaces either one and keeps your data: same data folder, same installer identity.)
 
 **What syncs** (every minute, and right after a session ends):
 
@@ -118,16 +115,8 @@ Only you can read your data: every table has row-level security `user_id = auth.
    - **GitHub**: create an OAuth app at github.com/settings/developers with callback URL `https://<project>.supabase.co/auth/v1/callback`, paste its client ID and secret into Supabase.
    - **Google**: in Google Cloud Console create an OAuth client (type "Web application") with the same callback URL as an authorised redirect URI, paste ID and secret into Supabase.
    - **Notion**: at notion.so/profile/integrations create a new integration of type **Public**, set its redirect URI to the same callback URL, and paste its OAuth client ID and secret into Supabase. This is separate from the internal integration described under "Notion tasks".
-5. Copy `.env.social.local.example` to `.env.social.local` and fill in the project URL and the **anon / publishable** key from **Project Settings → API**. (The anon key is meant to ship in apps; never use the service_role key.)
+5. Copy `.env.local.example` to `.env.local` and fill in the project URL and the **anon / publishable** key from **Project Settings → API**. (The anon key is meant to ship in apps; never use the service_role key.)
 
-### Build
-
-```powershell
-npm.cmd run social:build   # Focus Social only
-npm.cmd run release        # both installers
-npm.cmd run social:dev     # run the Social build in development
-```
-
-**Signing in with Notion can also connect your tasks:** on Notion's screen, share your task database. Back in the app, Focus asks "Sync your Notion tasks too?"; yes saves that Notion access (Windows Credential Manager, like a pasted secret) and opens Settings → Notion to pick the database. If tasks are already connected, it doesn't ask.
+**Signing in with Notion (from Settings → Account) can also connect your tasks:** on Notion's screen, share your task database. Back in the app, Focus asks "Sync your Notion tasks too?"; yes saves that Notion access (Windows Credential Manager, like a pasted secret) and opens Settings → Notion to pick the database. If tasks are already connected, it doesn't ask.
 
 Google, GitHub and Notion sign-in open your browser; it comes back to the app's local server (`127.0.0.1:47821/auth/callback`, the port the Chrome extension also uses) and the app finishes signing in by itself.

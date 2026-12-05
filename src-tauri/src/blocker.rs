@@ -51,7 +51,7 @@ impl Outcome {
 }
 
 /// Session id of blocks shown because another of your PCs is in a focus block
-/// (Focus Social, "block on my other PCs"). This PC has no session then, so
+/// (when signed in, "block on this PC while another one focuses"). This PC has no session then, so
 /// such blocks aren't logged.
 pub const FROM_OTHER_PC: i64 = 0;
 

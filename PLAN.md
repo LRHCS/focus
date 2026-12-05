@@ -239,6 +239,8 @@ Decisions (Nov 28): **Supabase** (hosted Postgres + auth + RLS, your own free pr
 
 **Change (Dec 5):** friends, ranking, live status, usernames and study rooms were removed again (never released). Focus Social is now **sign-in + sync between your own PCs**: finished sessions (phases, blocks, tasks, label, score; no event log), rules (newer change wins, deletions travel) and the look / timer / score / Notion-database settings. A synced session carries its score, since its events stay on the PC that recorded it. Database side `src-tauri/src/sync.rs` (migration 5), cloud side `src/lib/social/deviceSync.ts`, tables `supabase/schema.sql`. Option "block on this PC while another one focuses" (off by default, per PC): each PC writes `device_status.focus_until`; one with the option on polls every 20 s and blocks Distractions under a made-up phase (`blocker::other_pc_phase`, session 0 = not logged).
 
+**Change (Dec 6):** one app, one installer ("Focus"). Signing in is optional (Settings → Account); signed out it's the offline app, signed in it syncs and can block while another PC focuses. Connecting Notion while signed out asks whether to sign in with Notion instead ("Just tasks" = the pasted secret). No cargo feature, no `--mode social`; Supabase keys in `.env.local`.
+
 ## 9. Notion task integration (milestone 10, after the core)
 
 Decided 2026-11-28: build it after M6–M9. This is the **one exception to "everything stays local"**: the app talks to `api.notion.com`, but only to read tasks (title, due date, done state) and to set the done state. Tracking data (apps, sites, events, scores) never leaves the PC.

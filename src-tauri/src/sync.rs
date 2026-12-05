@@ -1,4 +1,4 @@
-//! Device sync (Focus Social), the database side. The app talks to Supabase in
+//! Device sync (when signed in), the database side. The app talks to Supabase in
 //! TypeScript (src/lib/social/deviceSync.ts); these functions hand it what to upload
 //! and save what it downloaded.
 //!

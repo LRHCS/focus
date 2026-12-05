@@ -1,6 +1,6 @@
 /**
- * Focus Social: everything that talks to Supabase. Only bundled in the Social
- * build (MainApp imports it lazily behind `SOCIAL`).
+ * Everything that talks to Supabase (optional account: sign-in and sync).
+ * Nothing is sent while you're signed out.
  *
  * Sign-in:
  * - Email + password: straight to Supabase.
@@ -32,6 +32,8 @@ export type OAuthProvider = "google" | "github" | "notion";
 
 /** The provider of the sign-in started from this window, until the browser comes back. */
 let pendingProvider: OAuthProvider | null = null;
+/** That sign-in was started from Settings → Notion: connect the tasks without asking. */
+let tasksAfterSignIn = false;
 
 /** Throw Supabase errors as plain Errors with their message. */
 export async function run<R extends { data: unknown; error: { message: string } | null }>(q: PromiseLike<R>): Promise<R["data"]> {
@@ -51,7 +53,13 @@ export const auth = {
     const { url } = await run(supabase.auth.signInWithOAuth({ provider, options: { redirectTo: REDIRECT, skipBrowserRedirect: true } }));
     if (!url) throw new Error("Supabase didn't return a sign-in page.");
     pendingProvider = provider;
+    tasksAfterSignIn = false;
     await invoke("open_sign_in", { url });
+  },
+  /** Settings → Notion while signed out: sign in with Notion and use it for tasks too. */
+  notionWithTasks: async () => {
+    await auth.oauth("notion");
+    tasksAfterSignIn = true;
   },
 };
 
@@ -72,12 +80,14 @@ export function useSession(): Session | null | undefined {
  * `onNotion` gets Notion's access token after a Notion sign-in: it can read the
  * pages you shared on Notion's consent screen, so it can also be used for tasks.
  */
-export function useOAuthCallback(onNotion: (token: string) => void) {
+export function useOAuthCallback(onNotion: (token: string, forTasks: boolean) => void) {
   useEffect(() => {
     const unlisten = listen<string>("oauth-code", async (e) => {
       try {
         const provider = pendingProvider;
+        const forTasks = tasksAfterSignIn;
         pendingProvider = null;
+        tasksAfterSignIn = false;
         const { session } = await run(supabase.auth.exchangeCodeForSession(e.payload));
         // Only a token from a Notion sign-in started here goes to Notion. (Not
         // app_metadata.provider: that's how the account was first created, so after
@@ -86,7 +96,7 @@ export function useOAuthCallback(onNotion: (token: string) => void) {
         // code arriving after you clicked Notion can't get here anyway: starting the
         // Notion sign-in replaced the PKCE verifier that code needs.)
         const hasNotion = session?.user.identities?.some((i) => i.provider === "notion");
-        if (provider === "notion" && hasNotion && session?.provider_token) onNotion(session.provider_token);
+        if (provider === "notion" && hasNotion && session?.provider_token) onNotion(session.provider_token, forTasks);
       } catch (err) {
         console.error("sign-in failed", err);
       }

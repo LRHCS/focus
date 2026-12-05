@@ -1,7 +1,7 @@
 //! Update notice: is there a newer release on GitHub (LRHCS/focus), and
 //! installing it. The app asks GitHub for the latest release; if its version is
 //! newer than this one, the title bar shows "Update". Installing downloads the
-//! matching installer (offline or Social) from that release, starts it and
+//! installer from that release, starts it and
 //! quits, so Windows can replace the app.
 //!
 //! Only one kind of download is possible: the installer named like ours, from
@@ -36,11 +36,9 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     matches!((parse_version(latest), parse_version(current)), (Some(l), Some(c)) if l > c)
 }
 
-/// The installer's file name in a release. GitHub turns the space in
-/// "Focus Social" into a dot.
-pub fn installer_name(version: &str, social: bool) -> String {
-    let product = if social { "Focus.Social" } else { "Focus" };
-    format!("{product}_{version}_x64_en-US.msi")
+/// The installer's file name in a release.
+pub fn installer_name(version: &str) -> String {
+    format!("Focus_{version}_x64_en-US.msi")
 }
 
 fn client() -> Result<reqwest::Client, String> {
@@ -78,11 +76,11 @@ pub async fn check(current: &str) -> Result<Option<Release>, String> {
 }
 
 /// Download the installer of `version` into the temp folder; returns its path.
-pub async fn download(version: &str, social: bool) -> Result<std::path::PathBuf, String> {
+pub async fn download(version: &str) -> Result<std::path::PathBuf, String> {
     if parse_version(version).is_none() {
         return Err("not a version".into());
     }
-    let name = installer_name(version, social);
+    let name = installer_name(version);
     let url = format!("https://github.com/{REPO}/releases/download/v{version}/{name}");
     let res = client()?.get(&url).send().await.map_err(|e| format!("Download failed: {e}"))?;
     if !res.status().is_success() {
@@ -135,8 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn installer_matches_the_build() {
-        assert_eq!(installer_name("1.3.0", false), "Focus_1.3.0_x64_en-US.msi");
-        assert_eq!(installer_name("1.3.0", true), "Focus.Social_1.3.0_x64_en-US.msi");
+    fn installer_name_matches_the_release_assets() {
+        assert_eq!(installer_name("1.3.0"), "Focus_1.3.0_x64_en-US.msi");
     }
 }

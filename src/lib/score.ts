@@ -51,7 +51,7 @@ export const MIN_FOCUS_MS_FOR_SCORE = 60_000;
 export type ScoreInput = { phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[]; session?: Pick<SessionRow, "remote_score"> };
 
 /**
- * The score of a session recorded on another PC (Focus Social sync). Its event
+ * The score of a session recorded on another PC (sync when signed in). Its event
  * log stays on that PC, so the score can't be computed here; the PC that
  * recorded it sends it along. `blocks` = each focus block's, in time order.
  */

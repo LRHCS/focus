@@ -181,7 +181,7 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE rules ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
     "#,
-    // 5: device sync (Focus Social, sync.rs).
+    // 5: device sync when signed in (sync.rs).
     //    - A session from another PC has `origin` = "<device id>:<its id there>" and
     //      brings its score along (`remote_score`, JSON), since its events stay there.
     //    - `uploaded` = this PC's session is saved in the cloud.

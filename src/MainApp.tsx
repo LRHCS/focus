@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BarChart3, CalendarDays, Lightbulb, Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, X, type LucideIcon } from "lucide-react";
@@ -16,11 +16,7 @@ import HistoryPage from "./pages/HistoryPage";
 import InsightsPage from "./pages/InsightsPage";
 import SettingsPage from "./pages/SettingsPage";
 import UpdateNotice from "./components/UpdateNotice";
-
-/** True in the Focus Social build (`--mode social`). Vite replaces it with a
- *  constant, so in the offline build the social code below is dropped entirely. */
-const SOCIAL = import.meta.env.VITE_SOCIAL === "1";
-const SocialGate = SOCIAL ? lazy(() => import("./lib/social/Gate")) : null;
+import SocialProvider from "./lib/social/SocialProvider";
 
 type Page = "session" | "today" | "history" | "insights" | "rules" | "settings";
 const PAGES: { id: Page; label: string; icon: LucideIcon }[] = [
@@ -154,16 +150,7 @@ export default function MainApp() {
 
   return (
     <ConfirmProvider>
-      {/* Focus Social: the login screen covers the window until you're signed in. */}
-      {SocialGate ? (
-        <Suspense fallback={null}>
-          <SocialGate titleBar={<TitleBar />} onOpenNotion={openNotionSettings}>
-            {layout}
-          </SocialGate>
-        </Suspense>
-      ) : (
-        layout
-      )}
+      <SocialProvider onOpenNotion={openNotionSettings}>{layout}</SocialProvider>
     </ConfirmProvider>
   );
 }

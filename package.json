@@ -6,13 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "dev:social": "vite --mode social",
-    "build:social": "tsc && vite build --mode social",
     "preview": "vite preview",
     "tauri": "tauri",
-    "social:dev": "tauri dev --config src-tauri/tauri.social.conf.json --features social",
-    "social:build": "tauri build --config src-tauri/tauri.social.conf.json --features social",
-    "release": "tauri build && npm run social:build",
+    "release": "tauri build",
     "test": "vitest run --passWithNoTests",
     "icons": "node scripts/make-icons.ts"
   },

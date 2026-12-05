@@ -1,39 +1,26 @@
-/** Focus Social: the sign-in screen that covers the main window until you're signed in (see Gate.tsx). */
+/**
+ * Settings → Account while signed out: sign in (optional) to sync your study
+ * between your PCs. Without a Supabase project in the build (.env.local),
+ * signing in isn't available and Focus stays the offline app.
+ */
 import { useState } from "react";
-import { Button, Field, Panel, TextInput } from "../../components/ui";
-import { styledIconSvg } from "../icon";
-import { useAccent, useIconStyle } from "../theme";
+import { Button, Field, Panel, Section, TextInput } from "../../components/ui";
 import { auth, configured, type OAuthProvider } from "./api";
 
-export function LoginScreen() {
-  const accent = useAccent();
-  const style = useIconStyle();
-
+export function SignInSection() {
   return (
-    <div className="relative flex flex-1 items-center justify-center overflow-y-auto px-8 py-10">
-      <div className="lab-grid pointer-events-none absolute inset-0" />
-      <div className="rise relative grid w-full max-w-[880px] grid-cols-[1fr_400px] items-center gap-16">
-        <div>
-          <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(styledIconSvg(128, style, accent))}`} width={64} height={64} alt="" />
-          <div className="label mt-8">
-            <span className="text-accent">Focus</span> / Social
-          </div>
-          <h1 className="mt-2 text-[34px] font-semibold leading-tight tracking-tight">Your study, on every PC.</h1>
-          <p className="mt-3 max-w-sm text-muted">
-            Sign in to keep your sessions, tasks, rules and settings in step across your PCs. The event log (which apps and sites, window titles) stays on
-            the PC where it was recorded.
-          </p>
-        </div>
-        {!configured ? (
-          <Panel className="px-6 py-6">
-            <div className="label">Not set up</div>
-            <p className="mt-2 text-[13px] text-muted">This build has no Supabase project. Fill in .env.social.local (README, “Focus Social”) and build again.</p>
-          </Panel>
-        ) : (
+    <Section
+      title="Account"
+      description="Optional. Sign in to keep your sessions, tasks, rules and settings in step across your PCs, and to block distractions on one PC while another one focuses. Without an account Focus works fully offline. The event log (which apps and sites, window titles) never leaves the PC where it was recorded."
+    >
+      {configured ? (
+        <div className="max-w-[400px]">
           <SignIn />
-        )}
-      </div>
-    </div>
+        </div>
+      ) : (
+        <p className="text-[13px] text-muted">This build has no Supabase project, so signing in isn't available (README, “Accounts and sync”).</p>
+      )}
+    </Section>
   );
 }
 
@@ -87,7 +74,7 @@ function SignIn() {
         }}
       >
         <Field label="Email">
-          <TextInput type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <TextInput type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </Field>
         <Field label="Password" hint={mode === "up" ? "At least 8 characters." : undefined}>
           <TextInput

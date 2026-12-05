@@ -301,7 +301,7 @@ export function useRemembered<T extends string>(key: string, fallback: T, allowe
 
 // ---------- confirm dialog (replaces the browser's confirm()) ----------
 
-type ConfirmRequest = { title: string; message: string; confirmLabel: string; danger: boolean; resolve: (ok: boolean) => void };
+type ConfirmRequest = { title: string; message: string; confirmLabel: string; cancelLabel?: string; danger: boolean; resolve: (ok: boolean) => void };
 const ConfirmContext = createContext<(r: Omit<ConfirmRequest, "resolve">) => Promise<boolean>>(async () => false);
 
 export const useConfirm = () => useContext(ConfirmContext);
@@ -336,7 +336,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               <p className="mt-1.5 text-[13px] text-muted">{req.message}</p>
               <div className="mt-6 flex justify-end gap-2">
                 <Button variant="ghost" onClick={() => close(false)}>
-                  Cancel <Kbd>Esc</Kbd>
+                  {req.cancelLabel ?? "Cancel"} <Kbd>Esc</Kbd>
                 </Button>
                 <Button variant={req.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus>
                   {req.confirmLabel}
