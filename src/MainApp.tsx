@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { BarChart3, CalendarDays, Lightbulb, Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, Users, X, type LucideIcon } from "lucide-react";
+import { BarChart3, CalendarDays, Lightbulb, Copy, Minus, PanelLeftClose, PanelLeftOpen, Settings, ShieldCheck, Square, Timer, X, type LucideIcon } from "lucide-react";
 import { ConfirmProvider, Kbd } from "./components/ui";
 import { updateAppIcon } from "./lib/appIcon";
 import { useAccent, useIconStyle } from "./lib/theme";
@@ -19,16 +19,14 @@ import SettingsPage from "./pages/SettingsPage";
 /** True in the Focus Social build (`--mode social`). Vite replaces it with a
  *  constant, so in the offline build the social code below is dropped entirely. */
 const SOCIAL = import.meta.env.VITE_SOCIAL === "1";
-const FriendsPage = SOCIAL ? lazy(() => import("./pages/FriendsPage")) : null;
 const SocialGate = SOCIAL ? lazy(() => import("./lib/social/Gate")) : null;
 
-type Page = "session" | "today" | "history" | "insights" | "friends" | "rules" | "settings";
+type Page = "session" | "today" | "history" | "insights" | "rules" | "settings";
 const PAGES: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "session", label: "Session", icon: Timer },
   { id: "today", label: "Today", icon: CalendarDays },
   { id: "history", label: "History", icon: BarChart3 },
   { id: "insights", label: "Insights", icon: Lightbulb },
-  ...(SOCIAL ? [{ id: "friends" as const, label: "Friends", icon: Users }] : []),
   { id: "rules", label: "Rules", icon: ShieldCheck },
   { id: "settings", label: "Settings", icon: Settings },
 ];
@@ -142,10 +140,6 @@ export default function MainApp() {
               <HistoryPage onOpenReport={setReportId} onStart={() => go("session")} />
             ) : page === "insights" ? (
               <InsightsPage onStart={() => go("session")} />
-            ) : page === "friends" && FriendsPage ? (
-              <Suspense fallback={null}>
-                <FriendsPage />
-              </Suspense>
             ) : page === "rules" ? (
               <RulesPage />
             ) : (

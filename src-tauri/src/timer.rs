@@ -6,11 +6,6 @@
 //! ```
 //! A session never ends on its own; it ends when the user clicks "End session".
 //!
-//! Study rooms (Focus Social, milestone 12): the host's timer runs as usual. A
-//! member's timer follows it (`join`, `follow`): it copies the host's phase and
-//! end time, so both PCs switch phases at the same moment on their own, and only
-//! the host's clicks (pause, skip, start focus) have to travel over the network.
-//!
 //! Every method takes `now` (Unix ms) as a parameter instead of reading the clock,
 //! so the tests below can move time forward by hand.
 //!
@@ -21,11 +16,11 @@
 
 use crate::db;
 use rusqlite::Connection;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 const MINUTE_MS: i64 = 60_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")] // serialised to JS as "focus" / "break" / "waiting"
 pub enum PhaseKind {
     Focus,
@@ -68,44 +63,6 @@ impl Phase {
     }
 }
 
-/// The study room this session is part of.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RoomRole {
-    /// The room's join code, shown in the mini window.
-    pub code: String,
-    /// The host runs the timer; members follow it.
-    pub host: bool,
-}
-
-/// The host's current phase, as members receive it. Times are Unix ms.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Follow {
-    pub kind: PhaseKind,
-    pub started_at: i64,
-    /// While running: when the phase ends. `None` while paused or waiting.
-    pub ends_at: Option<i64>,
-    pub paused: bool,
-    /// While paused: the time left.
-    pub remaining_ms: Option<i64>,
-}
-
-/// Two host start times closer than this are the same phase.
-const SAME_PHASE_MS: i64 = 1_000;
-
-impl Follow {
-    /// The host's row comes from someone else's app, so check it before using it:
-    /// started within the last day (and not in the future, beyond a minute of clock
-    /// difference), ending or with time left within a 3-hour phase from now. (Also
-    /// keeps the arithmetic in `align` far away from i64 overflow.)
-    fn is_sane(&self, now: i64) -> bool {
-        const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
-        const MAX_PHASE_MS: i64 = 180 * MINUTE_MS;
-        (now - DAY_MS..=now + MINUTE_MS).contains(&self.started_at)
-            && self.ends_at.is_none_or(|e| (now - DAY_MS..=now + MAX_PHASE_MS).contains(&e))
-            && self.remaining_ms.is_none_or(|r| (0..=MAX_PHASE_MS).contains(&r))
-    }
-}
-
 #[derive(Debug)]
 struct Session {
     id: i64,
@@ -113,11 +70,6 @@ struct Session {
     break_min: i64,
     task_label: Option<String>,
     phase: Phase,
-    room: Option<RoomRole>,
-    /// Members only: when the host's copy of the current phase started. Can be
-    /// earlier than `phase.started_at` (if you joined midway), and tells a new
-    /// host update from an old one that arrives late.
-    host_started_at: i64,
     focus_blocks_done: i64,
     /// The most recently finished focus block. The mini timer shows its
     /// measured score (computed from the tracked data, not self-rated).
@@ -148,7 +100,6 @@ pub struct Snapshot {
     pub remaining_ms: Option<i64>,
     pub focus_blocks_done: i64,
     pub last_focus_phase: Option<i64>,
-    pub room: Option<RoomRole>,
 }
 
 /// The timer. `session` is `None` when no study session is running.
@@ -164,88 +115,6 @@ impl Timer {
 
     pub fn break_min(&self) -> i64 {
         self.session.as_ref().map_or(0, |s| s.break_min)
-    }
-
-    /// In someone else's room: the host runs the timer, so pause/skip are refused.
-    pub fn is_member(&self) -> bool {
-        self.session.as_ref().and_then(|s| s.room.as_ref()).is_some_and(|r| !r.host)
-    }
-
-    pub fn in_room(&self) -> bool {
-        self.session.as_ref().is_some_and(|s| s.room.is_some())
-    }
-
-    /// Make the running session the host of a room.
-    pub fn host_room(&mut self, code: String) {
-        if let Some(s) = self.session.as_mut() {
-            s.room = Some(RoomRole { code, host: true });
-        }
-    }
-
-    /// Start a session inside someone else's room, already in the host's phase.
-    /// Ignored if a session is already running.
-    pub fn join(
-        &mut self,
-        conn: &Connection,
-        now: i64,
-        focus_min: i64,
-        break_min: i64,
-        task_label: Option<String>,
-        code: String,
-        f: &Follow,
-    ) -> rusqlite::Result<()> {
-        if self.session.is_some() || !f.is_sane(now) {
-            return Ok(());
-        }
-        let id = db::insert_session(conn, now, focus_min, break_min, task_label.as_deref())?;
-        let phase_id = db::insert_phase(conn, id, f.kind.as_str(), now)?;
-        let mut s = Session {
-            id,
-            focus_min,
-            break_min,
-            task_label,
-            // You joined now, so your phase starts now (only your own time counts).
-            phase: Phase { id: phase_id, kind: f.kind, started_at: now, duration_ms: None, paused_ms: 0, paused_since: None },
-            room: Some(RoomRole { code, host: false }),
-            host_started_at: f.started_at,
-            focus_blocks_done: 0,
-            last_focus_phase: None,
-        };
-        align(&mut s, f, now);
-        self.session = Some(s);
-        Ok(())
-    }
-
-    /// Members: catch up with the host's phase. Updates older than the phase you
-    /// are in are ignored (your timer already moved on by itself).
-    pub fn follow(&mut self, conn: &Connection, now: i64, f: &Follow) -> rusqlite::Result<()> {
-        let Some(s) = self.session.as_mut().filter(|s| s.room.as_ref().is_some_and(|r| !r.host)) else { return Ok(()) };
-        if !f.is_sane(now) {
-            return Ok(());
-        }
-        if f.started_at < s.host_started_at - SAME_PHASE_MS {
-            return Ok(()); // late, out-of-date update
-        }
-        let new_phase = f.kind != s.phase.kind || f.started_at > s.host_started_at + SAME_PHASE_MS;
-        if new_phase {
-            // Switch when the host did, but never before your own phase began or in the future.
-            let at = f.started_at.clamp(s.phase.started_at, now);
-            // A phase counts as completed if it ran out (not skipped by the host).
-            let completed = match s.phase.kind {
-                PhaseKind::Waiting => true,
-                _ => s.phase.ends_at(at).is_some_and(|end| at >= end - SAME_PHASE_MS),
-            };
-            let was_focus = s.phase.kind == PhaseKind::Focus;
-            let finished = s.phase.id;
-            switch_to(conn, s, f.kind, at, completed)?;
-            if was_focus && completed {
-                s.focus_blocks_done += 1;
-                s.last_focus_phase = Some(finished);
-            }
-            s.host_started_at = f.started_at;
-        }
-        align(s, f, now);
-        Ok(())
     }
 
     /// Start a new study session with a focus block. Ignored if one is already running.
@@ -275,8 +144,6 @@ impl Timer {
                 paused_ms: 0,
                 paused_since: None,
             },
-            room: None,
-            host_started_at: now,
             focus_blocks_done: 0,
             last_focus_phase: None,
         });
@@ -373,27 +240,8 @@ impl Timer {
             remaining_ms: ends_at.map(|e| (e - now).max(0)),
             focus_blocks_done: s.focus_blocks_done,
             last_focus_phase: s.last_focus_phase,
-            room: s.room.clone(),
         })
     }
-}
-
-/// Copy the host's pause state and end time onto the current phase.
-fn align(s: &mut Session, f: &Follow, now: i64) {
-    let p = &mut s.phase;
-    if f.paused && p.paused_since.is_none() && p.kind != PhaseKind::Waiting {
-        p.paused_since = Some(now);
-    } else if !f.paused {
-        if let Some(since) = p.paused_since.take() {
-            p.paused_ms += now - since;
-        }
-    }
-    let host_end = if f.paused { f.remaining_ms.map(|r| now + r) } else { f.ends_at };
-    p.duration_ms = match p.kind {
-        PhaseKind::Waiting => None,
-        // ends_at = started_at + duration + paused  →  solve for duration.
-        _ => host_end.map(|end| (end - p.started_at - p.total_paused(now)).max(0)).or(p.duration_ms),
-    };
 }
 
 /// Close the current phase at `at` and open a phase of kind `next` starting at `at`.
@@ -406,7 +254,6 @@ fn switch_to(conn: &Connection, s: &mut Session, next: PhaseKind, at: i64, compl
         PhaseKind::Waiting => None,
     };
     s.phase = Phase { id, kind: next, started_at: at, duration_ms, paused_ms: 0, paused_since: None };
-    s.host_started_at = at;
     Ok(())
 }
 
@@ -528,103 +375,6 @@ mod tests {
         assert_eq!(t.tick(&conn, late).unwrap(), Some(Transition::FocusDone));
         assert_eq!(t.tick(&conn, late).unwrap(), Some(Transition::BreakDone));
         assert_eq!(phases(&conn, 1)[1].2, Some(T0 + 30 * MIN));
-    }
-
-    // ---------- rooms ----------
-
-    fn host(kind: PhaseKind, started_at: i64, ends_at: Option<i64>) -> Follow {
-        Follow { kind, started_at, ends_at, paused: false, remaining_ms: None }
-    }
-
-    #[test]
-    fn joining_midway_ends_with_the_host_and_switches_on_its_own() {
-        let (conn, mut t) = setup();
-        // Host started focus at T0 (25 min); you join 10 minutes in.
-        t.join(&conn, T0 + 10 * MIN, 25, 5, Some("Linalg".into()), "K7Q2PX".into(), &host(PhaseKind::Focus, T0, Some(T0 + 25 * MIN)))
-            .unwrap();
-        let snap = t.snapshot(T0 + 10 * MIN).unwrap();
-        assert_eq!(snap.ends_at, Some(T0 + 25 * MIN), "same end as the host");
-        assert!(t.is_member() && t.in_room());
-
-        // No network needed for the switch: your own tick does it at T0 + 25 min.
-        assert_eq!(t.tick(&conn, T0 + 25 * MIN).unwrap(), Some(Transition::FocusDone));
-        // The host's old "focus" row arriving late changes nothing.
-        t.follow(&conn, T0 + 25 * MIN + 500, &host(PhaseKind::Focus, T0, Some(T0 + 25 * MIN))).unwrap();
-        let snap = t.snapshot(T0 + 26 * MIN).unwrap();
-        assert_eq!(snap.kind, PhaseKind::Break);
-        assert_eq!(snap.ends_at, Some(T0 + 30 * MIN));
-        // Your focus counts from when you joined.
-        assert_eq!(phases(&conn, snap.session_id)[0], ("focus".into(), T0 + 10 * MIN, Some(T0 + 25 * MIN), true));
-    }
-
-    #[test]
-    fn members_copy_the_hosts_pause_and_skip() {
-        let (conn, mut t) = setup();
-        t.join(&conn, T0, 25, 5, None, "K7Q2PX".into(), &host(PhaseKind::Focus, T0, Some(T0 + 25 * MIN))).unwrap();
-
-        // Host pauses 5 min in with 20 min left; resumes at 8 min.
-        let paused = Follow { kind: PhaseKind::Focus, started_at: T0, ends_at: None, paused: true, remaining_ms: Some(20 * MIN) };
-        t.follow(&conn, T0 + 5 * MIN + 400, &paused).unwrap();
-        let snap = t.snapshot(T0 + 6 * MIN).unwrap();
-        assert!(snap.paused);
-        assert_eq!(snap.remaining_ms, Some(20 * MIN));
-        t.follow(&conn, T0 + 8 * MIN, &host(PhaseKind::Focus, T0, Some(T0 + 28 * MIN))).unwrap();
-        assert_eq!(t.snapshot(T0 + 9 * MIN).unwrap().ends_at, Some(T0 + 28 * MIN));
-
-        // Break, then the host skips it after 2 minutes.
-        t.tick(&conn, T0 + 28 * MIN).unwrap();
-        t.follow(&conn, T0 + 30 * MIN + 300, &host(PhaseKind::Focus, T0 + 30 * MIN, Some(T0 + 55 * MIN))).unwrap();
-        let snap = t.snapshot(T0 + 31 * MIN).unwrap();
-        assert_eq!(snap.kind, PhaseKind::Focus);
-        assert_eq!(snap.ends_at, Some(T0 + 55 * MIN));
-        assert_eq!(snap.focus_blocks_done, 1);
-        let p = phases(&conn, snap.session_id);
-        assert_eq!(p[1], ("break".into(), T0 + 28 * MIN, Some(T0 + 30 * MIN), false), "skipped = not completed");
-    }
-
-    #[test]
-    fn members_start_focus_when_the_host_does() {
-        let (conn, mut t) = setup();
-        t.join(&conn, T0, 25, 5, None, "K7Q2PX".into(), &host(PhaseKind::Break, T0 - MIN, Some(T0 + 4 * MIN))).unwrap();
-        assert_eq!(t.tick(&conn, T0 + 4 * MIN).unwrap(), Some(Transition::BreakDone));
-        // You wait until the host clicks "Start focus".
-        assert_eq!(t.snapshot(T0 + 9 * MIN).unwrap().kind, PhaseKind::Waiting);
-        t.follow(&conn, T0 + 10 * MIN, &host(PhaseKind::Focus, T0 + 10 * MIN, Some(T0 + 35 * MIN))).unwrap();
-        let snap = t.snapshot(T0 + 10 * MIN).unwrap();
-        assert_eq!(snap.kind, PhaseKind::Focus);
-        assert_eq!(snap.ends_at, Some(T0 + 35 * MIN));
-        let p = phases(&conn, snap.session_id);
-        assert_eq!(p[1], ("waiting".into(), T0 + 4 * MIN, Some(T0 + 10 * MIN), true));
-    }
-
-    #[test]
-    fn only_members_follow_and_the_host_keeps_its_own_timer() {
-        let (conn, mut t) = setup();
-        t.start(&conn, T0, 25, 5, None).unwrap();
-        t.host_room("K7Q2PX".into());
-        assert!(t.in_room() && !t.is_member());
-        t.follow(&conn, T0 + MIN, &host(PhaseKind::Break, T0 + MIN, Some(T0 + 6 * MIN))).unwrap();
-        assert_eq!(t.snapshot(T0 + MIN).unwrap().kind, PhaseKind::Focus, "a host ignores follow");
-        assert_eq!(t.snapshot(T0).unwrap().room.unwrap().code, "K7Q2PX");
-    }
-
-    #[test]
-    fn nonsense_from_the_host_is_ignored() {
-        let (conn, mut t) = setup();
-        assert!(t.join(&conn, T0, 25, 5, None, "K7Q2PX".into(), &host(PhaseKind::Focus, 0, Some(i64::MAX))).is_ok());
-        assert!(!t.is_running(), "an insane room isn't joined");
-        t.join(&conn, T0, 25, 5, None, "K7Q2PX".into(), &host(PhaseKind::Focus, T0, Some(T0 + 25 * MIN))).unwrap();
-        let bad = Follow { kind: PhaseKind::Focus, started_at: T0, ends_at: None, paused: true, remaining_ms: Some(i64::MAX) };
-        t.follow(&conn, T0 + MIN, &bad).unwrap();
-        let snap = t.snapshot(T0 + MIN).unwrap();
-        assert!(!snap.paused);
-        assert_eq!(snap.ends_at, Some(T0 + 25 * MIN));
-        // A phase "starting tomorrow" would make every real update look out of date.
-        t.follow(&conn, T0 + MIN, &host(PhaseKind::Break, T0 + 24 * 60 * MIN, Some(T0 + 24 * 60 * MIN))).unwrap();
-        assert_eq!(t.snapshot(T0 + MIN).unwrap().kind, PhaseKind::Focus);
-        // A 20-hour focus block too.
-        t.follow(&conn, T0 + MIN, &host(PhaseKind::Focus, T0, Some(T0 + 20 * 60 * MIN))).unwrap();
-        assert_eq!(t.snapshot(T0 + MIN).unwrap().ends_at, Some(T0 + 25 * MIN));
     }
 
     #[test]

@@ -14,7 +14,6 @@ import { createClient, type Session } from "@supabase/supabase-js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
-import type { DayStat, Friendship, LiveRow, Profile } from "./model";
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 // Supabase calls it "anon" (older projects) or "publishable" (newer); both work.
@@ -97,46 +96,3 @@ export function useOAuthCallback(onNotion: (token: string) => void) {
     };
   }, []);
 }
-
-// ---------- profile & friends ----------
-
-const PROFILE = "id, username, display_name";
-
-export const social = {
-  myProfile: async (id: string) => (await run(supabase.from("profiles").select(PROFILE).eq("id", id).maybeSingle())) as Profile | null,
-  createProfile: (id: string, username: string, display_name: string | null) =>
-    run(supabase.from("profiles").insert({ id, username, display_name })),
-  updateProfile: (id: string, changes: { username?: string; display_name?: string | null }) => run(supabase.from("profiles").update(changes).eq("id", id)),
-  /** Which of these usernames are already in use (one query). */
-  usernamesTaken: async (names: string[]) =>
-    new Set(names.length ? ((await run(supabase.from("profiles").select("username").in("username", names))) as { username: string }[]).map((r) => r.username) : []),
-  profiles: async (ids: string[]) => (ids.length ? ((await run(supabase.from("profiles").select(PROFILE).in("id", ids))) as Profile[]) : []),
-  friendships: async () => (await run(supabase.from("friendships").select("requester, addressee, status"))) as Friendship[],
-
-  /** Send a friend request by username. */
-  addFriend: async (me: string, username: string) => {
-    const other = (await run(supabase.from("profiles").select("id").eq("username", username.toLowerCase()).maybeSingle())) as { id: string } | null;
-    if (!other) throw new Error(`No one is called "${username}".`);
-    if (other.id === me) throw new Error("That's you.");
-    try {
-      await run(supabase.from("friendships").insert({ requester: me, addressee: other.id }));
-    } catch (e) {
-      if (/duplicate|unique/i.test(String(e))) throw new Error("You're already friends, or a request is waiting.");
-      throw e;
-    }
-  },
-  accept: (from: string) => run(supabase.rpc("accept_friend", { from_user: from })),
-  /** Decline, cancel or unfriend: removes the pair either way round. */
-  remove: (me: string, other: string) =>
-    run(supabase.from("friendships").delete().or(`and(requester.eq.${me},addressee.eq.${other}),and(requester.eq.${other},addressee.eq.${me})`)),
-
-  stats: async (ids: string[], fromDay: string) =>
-    ids.length ? ((await run(supabase.from("daily_stats").select("user_id, day, focus_ms, pomodoros, score").in("user_id", ids).gte("day", fromDay))) as DayStat[]) : [],
-  live: async (ids: string[]) => (ids.length ? ((await run(supabase.from("live_status").select("user_id, phase, label, ends_at, updated_at").in("user_id", ids))) as LiveRow[]) : []),
-
-  // ---------- publishing my own data ----------
-  pushStats: (me: string, rows: Omit<DayStat, "user_id">[]) =>
-    rows.length ? run(supabase.from("daily_stats").upsert(rows.map((r) => ({ ...r, user_id: me, updated_at: new Date().toISOString() })))) : Promise.resolve(null),
-  pushLive: (me: string, live: Pick<LiveRow, "phase" | "label" | "ends_at">) =>
-    run(supabase.from("live_status").upsert({ user_id: me, ...live, updated_at: new Date().toISOString() })),
-};

@@ -1,20 +1,14 @@
 import { useEffect, useState } from "react";
-import { LogOut, Pause, Play, SkipForward, Square, Users } from "lucide-react";
+import { Pause, Play, SkipForward, Square } from "lucide-react";
 import { Dial } from "../components/Dial";
-import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, Switch, TextInput, useConfirm } from "../components/ui";
+import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, TextInput, useConfirm } from "../components/ui";
 import { getSetting } from "../lib/settings";
 import { QueueEditor, SessionTasksPanel, TaskAdder, TaskPicker, useNotionConfig } from "../components/Tasks";
 import type { Task } from "../lib/notion";
 import { tasks } from "../lib/tasks";
-import { displaySeconds, formatClock, isMember, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, type TimerState } from "../lib/timer";
+import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, type TimerState } from "../lib/timer";
 
 const PRESETS = ["25/5", "50/10", "90/15"] as const;
-
-const SOCIAL = import.meta.env.VITE_SOCIAL === "1";
-/** Social build only: open a study room and start in it (Vite drops this otherwise). */
-const startRoom = SOCIAL
-  ? (f: number, b: number, label: string | null) => import("../lib/social/rooms").then((m) => m.startRoom(f, b, label))
-  : null;
 
 /** Start screen, or the running session if there is one. */
 export default function SessionPage({ state }: { state: TimerState }) {
@@ -34,7 +28,6 @@ function StartSession() {
   const cfg = useNotionConfig();
   const [hotkey, setHotkey] = useState("Ctrl+Alt+F");
   const [error, setError] = useState<string | null>(null);
-  const [room, setRoom] = useState(false);
   const [starting, setStarting] = useState(false);
 
   // Pre-fill with the defaults from Settings.
@@ -51,8 +44,7 @@ function StartSession() {
     setError(null);
     try {
       const [f, b, l] = [clampMin(focusMin, 180), clampMin(breakMin, 60), label.trim() || null]; // no label → named after the first task
-      if (room && startRoom) await startRoom(f, b, l);
-      else await timer.start(f, b, l);
+      await timer.start(f, b, l);
       if (queue.length) {
         await tasks.setQueue(queue.slice(1));
         await tasks.start(queue[0]);
@@ -118,18 +110,13 @@ function StartSession() {
                 placeholder="Analysis II – sheet 7"
               />
             </Field>
-            {startRoom && (
-              <Field label="Study together" hint="Friends see your room on their Friends page; anyone else can join with its code. Everyone follows your timer.">
-                <Switch checked={room} onChange={setRoom} label="Open a room" />
-              </Field>
-            )}
           </div>
         </div>
 
         <div className="w-full max-w-sm">
           {error && <p className="mb-3 text-center text-[13px] text-danger">{error}</p>}
-          <Button variant="primary" size="lg" icon={room && startRoom ? Users : Play} onClick={start} disabled={starting} className="w-full">
-            {room && startRoom ? "Open room & start" : "Start focus"}
+          <Button variant="primary" size="lg" icon={Play} onClick={start} disabled={starting} className="w-full">
+            Start focus
           </Button>
           <p className="mt-3 flex items-center justify-center gap-2 text-[12px] text-faint">
             <Kbd>{hotkey}</Kbd> shows / hides the timer
@@ -165,17 +152,12 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
   const color = stateColor(state);
   const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
   const confirm = useConfirm();
-  const member = isMember(state);
 
   const end = async () => {
     const ok = await confirm({
-      title: member ? "Leave the room?" : "End this session?",
-      message: member
-        ? "Your session ends and its report opens. The others keep going."
-        : state.room
-          ? "Your room closes: everyone's session ends and each gets a report."
-          : "The timer stops and the report opens. An ended session can't be resumed.",
-      confirmLabel: member ? "Leave" : "End session",
+      title: "End this session?",
+      message: "The timer stops and the report opens. An ended session can't be resumed.",
+      confirmLabel: "End session",
       danger: false,
     });
     if (ok) timer.end();
@@ -185,7 +167,7 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement).closest("input, textarea, select, button, [contenteditable]");
-      if (e.key !== " " || typing || e.repeat || member) return;
+      if (e.key !== " " || typing || e.repeat) return;
       e.preventDefault();
       if (state.kind === "waiting") timer.startFocus();
       else if (state.paused) timer.resume();
@@ -193,7 +175,7 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.kind, state.paused, member]);
+  }, [state.kind, state.paused]);
 
   return (
     <>
@@ -220,41 +202,27 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
                 <Readout label="Rhythm" value={`${state.focus_min}/${state.break_min}`} unit="min" />
               </div>
             </Panel>
-            {state.room && (
-              <Panel className="flex items-center gap-3 px-4 py-3">
-                <Users size={15} className="text-muted" />
-                <div className="text-[13px]">
-                  <span className="text-muted">{member ? "In a room" : "Your room"} · code </span>
-                  <span className="font-mono font-medium tracking-wider">{state.room.code}</span>
-                  <div className="text-[12px] text-faint">{member ? "The host runs the timer; yours follows it." : "Give the code to anyone who isn't your friend yet."}</div>
-                </div>
-              </Panel>
-            )}
-            {!member && (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {state.kind === "waiting" ? (
-                    <Button variant="primary" size="lg" icon={Play} onClick={timer.startFocus} className="flex-1">
-                      Start focus
-                    </Button>
-                  ) : (
-                    <Button size="lg" icon={state.paused ? Play : Pause} onClick={state.paused ? timer.resume : timer.pause} className="flex-1">
-                      {state.paused ? "Resume" : "Pause"}
-                    </Button>
-                  )}
-                  {state.kind === "break" && (
-                    <Button size="lg" icon={SkipForward} onClick={timer.startFocus}>
-                      Skip break
-                    </Button>
-                  )}
-                </div>
-                <p className="-mt-3 flex items-center gap-2 text-[12px] text-faint">
-                  <Kbd>Space</Kbd> {state.kind === "waiting" ? "starts focus" : state.paused ? "resumes" : "pauses"}
-                </p>
-              </>
-            )}
-            <Button variant="ghost" icon={member ? LogOut : Square} onClick={end} className="self-start">
-              {member ? "Leave room" : "End session"}
+            <div className="flex flex-wrap gap-2">
+              {state.kind === "waiting" ? (
+                <Button variant="primary" size="lg" icon={Play} onClick={timer.startFocus} className="flex-1">
+                  Start focus
+                </Button>
+              ) : (
+                <Button size="lg" icon={state.paused ? Play : Pause} onClick={state.paused ? timer.resume : timer.pause} className="flex-1">
+                  {state.paused ? "Resume" : "Pause"}
+                </Button>
+              )}
+              {state.kind === "break" && (
+                <Button size="lg" icon={SkipForward} onClick={timer.startFocus}>
+                  Skip break
+                </Button>
+              )}
+            </div>
+            <p className="-mt-3 flex items-center gap-2 text-[12px] text-faint">
+              <Kbd>Space</Kbd> {state.kind === "waiting" ? "starts focus" : state.paused ? "resumes" : "pauses"}
+            </p>
+            <Button variant="ghost" icon={Square} onClick={end} className="self-start">
+              End session
             </Button>
           </div>
           <SessionTasksPanel />
