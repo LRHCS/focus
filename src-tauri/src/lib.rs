@@ -9,6 +9,7 @@ mod server;
 mod sync;
 mod timer;
 mod tracker;
+mod update;
 mod win;
 
 use rusqlite::Connection;
@@ -1007,6 +1008,30 @@ async fn notion_connect(secret: String) -> Result<String, String> {
     Ok(me.get("name").and_then(|n| n.as_str()).unwrap_or("Notion").to_string())
 }
 
+// ---------- update notice (update.rs) ----------
+
+/// The latest release on GitHub, if it's newer than this app.
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Option<update::Release>, String> {
+    update::check(&app.package_info().version.to_string()).await
+}
+
+/// Download the installer of `version` (offline or Social, like this app),
+/// start it and quit, so Windows can replace the app. Not during a session.
+#[tauri::command]
+async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    if app.state::<AppState>().timer.lock().unwrap().snapshot(now_ms()).is_some() {
+        return Err("End your session first; installing closes Focus.".into());
+    }
+    if !update::is_newer(&version, &app.package_info().version.to_string()) {
+        return Err("That's not a newer version.".into());
+    }
+    let path = update::download(&version, cfg!(feature = "social")).await?;
+    update::run_installer(&path)?;
+    app.exit(0);
+    Ok(())
+}
+
 /// The mini timer's "choose next task" opens the main window.
 #[tauri::command]
 fn show_main_window(app: AppHandle) {
@@ -1314,6 +1339,8 @@ pub fn run() {
             sync_local_changes,
             sync_apply,
             set_other_pc_focus,
+            check_update,
+            install_update,
             get_range,
             export_csv,
             open_sign_in,

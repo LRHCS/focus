@@ -15,6 +15,7 @@ import TodayPage from "./pages/TodayPage";
 import HistoryPage from "./pages/HistoryPage";
 import InsightsPage from "./pages/InsightsPage";
 import SettingsPage from "./pages/SettingsPage";
+import UpdateNotice from "./components/UpdateNotice";
 
 /** True in the Focus Social build (`--mode social`). Vite replaces it with a
  *  constant, so in the offline build the social code below is dropped entirely. */
@@ -283,6 +284,7 @@ function TitleBar() {
   const btn = "flex h-10 w-11 items-center justify-center text-faint transition-colors hover:bg-hover hover:text-fg";
   return (
     <div data-tauri-drag-region className="relative z-10 flex h-10 shrink-0 justify-end">
+      <UpdateNotice />
       <button className={btn} onClick={() => win.minimize()} aria-label="Minimise">
         <Minus size={15} strokeWidth={1.5} />
       </button>

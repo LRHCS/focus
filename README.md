@@ -18,6 +18,8 @@ Your data lives in `%APPDATA%\ch.focus.app\` (database, daily backups, extension
 
 **Using the app:** the tray icon (Focus dial) has **Start focus** (your default durations), **Open dashboard** and **Quit**. Closing the window only hides it. Export any day or range as CSV in **Settings → Data** (four files: sessions, phases, events, blocks; load with `pd.read_csv(..., encoding="utf-8-sig")`).
 
+**Updates:** when a newer release is on [GitHub](https://github.com/LRHCS/focus/releases), the title bar shows **Update x.y.z**. Clicking it shows the release notes; **Install** downloads the matching installer (offline or Social), opens it and closes Focus. Your data stays. (Not during a session.) Releases need both MSIs attached under their default names (`Focus_<v>_x64_en-US.msi`, `Focus Social_<v>_x64_en-US.msi`) and a tag `v<version>`.
+
 ## Development
 
 Prerequisites: Node 22+, Rust (MSVC toolchain), Visual Studio Build Tools with "Desktop development with C++".
