@@ -4,15 +4,16 @@
  *
  *   npm run icons
  *
- * The installed .exe always shows the default accent; the running app
- * recolours its window / taskbar / tray icon to your chosen accent.
+ * The installed .exe shows the default style (mono); the running app
+ * recolours its window / taskbar / tray icon to the style and accent you pick.
  */
 import { Resvg } from "@resvg/resvg-js";
 import { writeFileSync } from "node:fs";
-import { DEFAULT_ACCENT, iconSvg } from "../src/lib/icon.ts";
+import { DEFAULT_ACCENT, DEFAULT_ICON_STYLE, styledIconSvg } from "../src/lib/icon.ts";
 
 const dir = new URL("../src-tauri/icons/", import.meta.url);
-const png = (size: number) => new Resvg(iconSvg(size, DEFAULT_ACCENT)).render().asPng();
+const svg = (size: number) => styledIconSvg(size, DEFAULT_ICON_STYLE, DEFAULT_ACCENT);
+const png = (size: number) => new Resvg(svg(size)).render().asPng();
 
 // PNGs referenced by tauri.conf.json (+ the big one for the installer/store tiles).
 const files: [string, number][] = [
@@ -46,5 +47,5 @@ sizes.forEach((size, i) => {
   offset += images[i].length;
 });
 writeFileSync(new URL("icon.ico", dir), Buffer.concat([header, ...images]));
-writeFileSync(new URL("../../app-icon.svg", dir), iconSvg(1024, DEFAULT_ACCENT));
+writeFileSync(new URL("../../app-icon.svg", dir), svg(1024));
 console.log(`icons written: ${files.map((f) => f[0]).join(", ")}, icon.ico (${sizes.join("/")} px)`);

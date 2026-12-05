@@ -8,7 +8,7 @@ import { addDays, dayKey, dayRange } from "../lib/aggregate";
 import { DEFAULT_SCORE_CONFIG, withDefaults, type ScoreConfig } from "../lib/score";
 import { useScoreSettings, useSetting } from "../lib/settings";
 import { iconSvg, styledIconSvg, type IconStyle } from "../lib/icon";
-import { ACCENT_PRESETS, broadcastAccent, broadcastIconStyle, isHex, useAccent, useIconStyle } from "../lib/theme";
+import { ACCENT_PRESETS, broadcastAccent, broadcastIconStyle, isHex, THEMES, useAccent, useIconStyle, type ThemeChoice } from "../lib/theme";
 import { useNow } from "../lib/timer";
 
 const SOCIAL = import.meta.env.VITE_SOCIAL === "1";
@@ -43,6 +43,7 @@ export default function SettingsPage() {
           <>
             <Section title="Appearance">
               <Rows>
+                <ThemeRow />
                 <AccentRow />
                 <IconStyleRow />
               </Rows>
@@ -405,6 +406,17 @@ function ExportCsv() {
         {result && <p className={`mt-3 text-[12.5px] ${result.ok ? "text-muted" : "text-danger"}`}>{result.text}</p>}
       </div>
     </Rows>
+  );
+}
+
+/** Light / dark / follow Windows, for every window (applied by Rust). */
+function ThemeRow() {
+  const { value, save, error } = useSetting<ThemeChoice>("theme", "system");
+  const labels: Record<ThemeChoice, string> = { system: "Windows", light: "Light", dark: "Dark" };
+  return (
+    <Row label="Theme" hint="“Windows” follows your Windows light / dark setting." error={error}>
+      <Segmented options={THEMES.map((t) => ({ value: t, label: labels[t] }))} value={value} onChange={save} />
+    </Row>
   );
 }
 

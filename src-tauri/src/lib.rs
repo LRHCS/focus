@@ -708,6 +708,7 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
         "hotkey" => value.is_none_or(|v| v.as_str().is_some_and(|s| s.parse::<Shortcut>().is_ok())),
         "day_start_hour" => int_in(0, 12),
         "icon_style" => value.is_none_or(|v| matches!(v.as_str(), Some("accent" | "mono"))),
+        "theme" => value.is_none_or(|v| matches!(v.as_str(), Some("system" | "light" | "dark"))),
         "accent_color" => value.is_none_or(|v| {
             v.as_str().is_some_and(|s| s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
         }),
@@ -767,7 +768,21 @@ fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<
         let previous = previous.as_ref().and_then(|v| v.as_str()).unwrap_or(DEFAULT_HOTKEY);
         apply_hotkey(&app, value.as_str().unwrap_or_default(), Some(previous))?;
     }
+    if key == "theme" {
+        apply_theme(&app, value.as_str());
+    }
     db::set_setting(&conn, &key, &value).map_err(to_err)
+}
+
+/// "light" / "dark" / anything else = follow Windows. Applies to every window,
+/// including ones opened later; the pages switch colours with it (their CSS
+/// follows prefers-color-scheme) and the caption strip follows (ThemeChanged).
+fn apply_theme(app: &AppHandle, theme: Option<&str>) {
+    app.set_theme(match theme {
+        Some("light") => Some(tauri::Theme::Light),
+        Some("dark") => Some(tauri::Theme::Dark),
+        _ => None,
+    });
 }
 
 // ---------- rules ----------
@@ -1145,6 +1160,8 @@ pub fn run() {
                 }
                 match_caption_to_theme(main.hwnd().ok().map(|h| h.0 as isize), main.theme());
             }
+            let theme = db::get_setting(&app.state::<AppState>().db.lock().unwrap(), "theme").ok().flatten();
+            apply_theme(app.handle(), theme.as_ref().and_then(|v| v.as_str()));
 
             spawn_ticker(app.handle().clone());
             spawn_pin_watcher(app.handle().clone());

@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
-import { DEFAULT_ACCENT, inkFor, type IconStyle } from "./icon";
+import { DEFAULT_ACCENT, DEFAULT_ICON_STYLE, inkFor, type IconStyle } from "./icon";
 import { getSetting } from "./settings";
 
 export const ACCENT_PRESETS: { name: string; hex: string }[] = [
@@ -48,9 +48,9 @@ export function useAccent(): string {
 /** Tell every window (including this one) about a new accent. */
 export const broadcastAccent = (hex: string) => emit("accent-changed", hex);
 
-/** App icon style ("icon_style"): accent-coloured or monochrome. Follows changes from other windows. */
+/** App icon style ("icon_style"): accent-coloured or monochrome (default). Follows changes from other windows. */
 export function useIconStyle(): IconStyle {
-  const [style, setStyle] = useState<IconStyle>("accent");
+  const [style, setStyle] = useState<IconStyle>(DEFAULT_ICON_STYLE);
   useEffect(() => {
     getSetting<IconStyle>("icon_style").then((v) => v && setStyle(v));
     const unlisten = listen<IconStyle>("icon-style-changed", (e) => setStyle(e.payload));
@@ -62,3 +62,10 @@ export function useIconStyle(): IconStyle {
 }
 
 export const broadcastIconStyle = (style: IconStyle) => emit("icon-style-changed", style);
+
+/**
+ * Light / dark ("theme" setting): "system" follows Windows. Rust applies it to
+ * every window (and the page colours follow), so this only stores the choice.
+ */
+export type ThemeChoice = "system" | "light" | "dark";
+export const THEMES: ThemeChoice[] = ["system", "light", "dark"];

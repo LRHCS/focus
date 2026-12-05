@@ -81,6 +81,8 @@ export function iconSvg(size: number, face: string, glyph = luminance(face) > 0.
 export const DEFAULT_ACCENT = "#c6f432";
 
 export type IconStyle = "accent" | "mono";
+/** Until you pick one in Settings: the calm white tile. */
+export const DEFAULT_ICON_STYLE: IconStyle = "mono";
 
 /** Icon in the chosen style: an accent-coloured face, or white like Notion's. */
 export function styledIconSvg(size: number, style: IconStyle, accent: string): string {
