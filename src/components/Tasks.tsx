@@ -1,10 +1,10 @@
-/** Notion task UI: picker (due tasks), queue editor, and the running session's current task. */
+/** Task UI: typing tasks, the Notion picker (due tasks), the queue editor, and the running session's current task. */
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowDown, ArrowUp, Check, ListPlus, RefreshCw, SkipForward, X } from "lucide-react";
-import { Button } from "./ui";
+import { Button, TextInput } from "./ui";
 import { dueLabel, move, notion, type NotionConfig, type Task } from "../lib/notion";
-import { completeCurrent, getNotionConfig, skipCurrent, tasks, useSessionTasks } from "../lib/tasks";
+import { completeCurrent, getNotionConfig, isLocal, localTask, skipCurrent, tasks, useSessionTasks } from "../lib/tasks";
 
 /** The saved Notion setup (undefined while loading, null if not set up). */
 export function useNotionConfig(): NotionConfig | null | undefined {
@@ -19,6 +19,35 @@ function Due({ due }: { due: string | null }) {
   const label = dueLabel(due, Date.now());
   if (!label) return null;
   return <span className={`shrink-0 font-mono text-[11px] ${label.startsWith("Overdue") ? "text-danger" : "text-muted"}`}>{label}</span>;
+}
+
+/** Type a task and press Enter to add it (works without Notion). */
+export function TaskAdder({ onAdd, autoFocus }: { onAdd: (t: Task) => void; autoFocus?: boolean }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    if (!text.trim()) return;
+    onAdd(localTask(text));
+    setText("");
+  };
+  return (
+    <div className="flex gap-2">
+      <TextInput
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation(); // don't also start the session
+            add();
+          }
+        }}
+        placeholder="Add a task, press Enter"
+        maxLength={500}
+        autoFocus={autoFocus}
+      />
+      <Button icon={ListPlus} onClick={add} disabled={!text.trim()} aria-label="Add task" className="px-2.5" />
+    </div>
+  );
 }
 
 /** Open tasks from Notion (due within 7 days, or all). Click one to add it. */
@@ -98,7 +127,7 @@ export function SessionTasksPanel() {
   const state = useSessionTasks();
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!cfg || !state) return null;
+  if (!state) return null;
 
   const act = (f: () => Promise<unknown>) => f().catch((e) => setError(String(e)));
   const { current, queue } = state;
@@ -138,7 +167,10 @@ export function SessionTasksPanel() {
         </div>
       )}
       {adding ? (
-        <TaskPicker cfg={cfg} exclude={exclude} onPick={add} />
+        <div className="flex flex-col gap-2">
+          <TaskAdder onAdd={add} autoFocus />
+          {cfg && <TaskPicker cfg={cfg} exclude={exclude} onPick={add} />}
+        </div>
       ) : (
         <Button variant="ghost" icon={ListPlus} onClick={() => setAdding(true)} className="self-start">
           Add task
@@ -180,7 +212,7 @@ export function MiniTask() {
       <button
         onClick={done}
         disabled={busy}
-        title="Done: tick it off in Notion and take the next task"
+        title={isLocal(current) ? "Done: tick it off and take the next task" : "Done: tick it off in Notion and take the next task"}
         className="flex h-5 shrink-0 items-center gap-1 rounded-[3px] border border-line px-1.5 text-[11px] text-fg hover:border-accent hover:text-accent disabled:opacity-40"
       >
         <Check size={11} strokeWidth={2.5} />

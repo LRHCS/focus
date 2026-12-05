@@ -1,6 +1,8 @@
 /**
  * Tasks during a session (PLAN.md §9): the current task, the queue after it,
  * finishing a task, and saving "done" to Notion (retried while offline).
+ * Tasks can also be typed in without Notion (`localTask`): they work the same,
+ * but live only in Focus.
  * Storage is in Rust (db.rs); Notion calls go through notion.ts.
  */
 import { useEffect, useState } from "react";
@@ -20,6 +22,10 @@ export const tasks = {
   start: (task: Task) => invoke<void>("start_task", { task: toInput(task) }),
   finish: (completed: boolean) => invoke<TaskRow | null>("finish_task", { completed }),
 };
+
+/** A task typed into Focus rather than picked from Notion. */
+export const localTask = (title: string): Task => ({ page_id: `local:${crypto.randomUUID()}`, title: title.trim().slice(0, 500), due: null, url: null });
+export const isLocal = (t: { page_id: string }) => t.page_id.startsWith("local:");
 
 const toInput = (t: Task): Task => ({ page_id: t.page_id, title: t.title, due: t.due, url: t.url });
 

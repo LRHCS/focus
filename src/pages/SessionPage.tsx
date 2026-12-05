@@ -3,7 +3,7 @@ import { LogOut, Pause, Play, SkipForward, Square, Users } from "lucide-react";
 import { Dial } from "../components/Dial";
 import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, Switch, TextInput, useConfirm } from "../components/ui";
 import { getSetting } from "../lib/settings";
-import { QueueEditor, SessionTasksPanel, TaskPicker, useNotionConfig } from "../components/Tasks";
+import { QueueEditor, SessionTasksPanel, TaskAdder, TaskPicker, useNotionConfig } from "../components/Tasks";
 import type { Task } from "../lib/notion";
 import { tasks } from "../lib/tasks";
 import { displaySeconds, formatClock, isMember, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, type TimerState } from "../lib/timer";
@@ -103,15 +103,14 @@ function StartSession() {
           </div>
 
           <div className="flex flex-col gap-6">
-            {cfg && (
-              <Field label="Notion tasks" hint="Optional. Worked on in this order; tick each off with ✓ Done.">
-                <div className="flex flex-col gap-2">
-                  <QueueEditor items={queue} onChange={setQueue} />
-                  <TaskPicker cfg={cfg} exclude={queue.map((t) => t.page_id)} onPick={(t) => setQueue([...queue, t])} />
-                </div>
-              </Field>
-            )}
-            <Field label={cfg ? "Label" : "Task"} hint={cfg ? "Optional. Defaults to the first task." : "Optional. Shown in the timer and the report. Connect Notion in Settings to pick tasks."}>
+            <Field label="Tasks" hint={`Optional. Worked on in this order; tick each off with ✓ Done.${cfg ? "" : " Connect Notion in Settings to pick tasks from there."}`}>
+              <div className="flex flex-col gap-2">
+                <QueueEditor items={queue} onChange={setQueue} />
+                <TaskAdder onAdd={(t) => setQueue([...queue, t])} />
+                {cfg && <TaskPicker cfg={cfg} exclude={queue.map((t) => t.page_id)} onPick={(t) => setQueue([...queue, t])} />}
+              </div>
+            </Field>
+            <Field label="Label" hint="Optional. Names the session in the timer and the report; defaults to the first task.">
               <TextInput
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
@@ -165,7 +164,6 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
   const now = useNow(250);
   const color = stateColor(state);
   const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
-  const cfg = useNotionConfig();
   const confirm = useConfirm();
   const member = isMember(state);
 
@@ -214,7 +212,7 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
           <span className="mt-3 font-mono text-[12px] text-muted">block {String(block).padStart(2, "0")}</span>
         </Dial>
 
-        <div className={`grid w-full items-start gap-10 ${cfg ? "grid-cols-2" : "max-w-sm"}`}>
+        <div className="grid w-full grid-cols-2 items-start gap-10">
           <div className="flex flex-col gap-6">
             <Panel>
               <div className="grid grid-cols-2 divide-x divide-line">
@@ -259,7 +257,7 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
               {member ? "Leave room" : "End session"}
             </Button>
           </div>
-          {cfg && <SessionTasksPanel />}
+          <SessionTasksPanel />
         </div>
       </div>
     </>

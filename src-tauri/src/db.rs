@@ -747,9 +747,10 @@ pub fn get_task(conn: &Connection, id: i64) -> rusqlite::Result<TaskRow> {
     conn.query_row(&format!("SELECT {TASK_COLS} FROM tasks WHERE id = ?1"), [id], task_row)
 }
 
-/// Tasks marked done here that Notion doesn't know about yet.
+/// Tasks marked done here that Notion doesn't know about yet. Tasks you typed
+/// into Focus (`local:…` ids) exist only here, so they're never pending.
 pub fn pending_tasks(conn: &Connection) -> rusqlite::Result<Vec<TaskRow>> {
-    let mut stmt = conn.prepare(&format!("SELECT {TASK_COLS} FROM tasks WHERE done_pending = 1"))?;
+    let mut stmt = conn.prepare(&format!("SELECT {TASK_COLS} FROM tasks WHERE done_pending = 1 AND notion_page_id NOT LIKE 'local:%'"))?;
     let rows = stmt.query_map([], task_row)?;
     rows.collect()
 }

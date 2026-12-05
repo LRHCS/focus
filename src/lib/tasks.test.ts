@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PhaseRow, SessionTaskRow } from "./session";
-import { focusMsByTask } from "./tasks";
+import { focusMsByTask, isLocal, localTask } from "./tasks";
 
 const MIN = 60_000;
 const phase = (id: number, kind: PhaseRow["kind"], from: number, to: number): PhaseRow => ({
@@ -37,5 +37,16 @@ describe("focusMsByTask", () => {
     const m = focusMsByTask([row(1, 0, 10), row(2, 10, 20), row(1, 20, null)], phases, 50 * MIN);
     expect(m.get(1)).toBe((10 + 5 + 20) * MIN);
     expect(m.get(2)).toBe(10 * MIN);
+  });
+});
+
+describe("typed tasks", () => {
+  it("get a local id, a trimmed title and no Notion fields", () => {
+    const t = localTask("  AuD sheet 3 ");
+    expect(t.title).toBe("AuD sheet 3");
+    expect(isLocal(t)).toBe(true);
+    expect(t.page_id.length).toBeLessThanOrEqual(64); // Rust's limit
+    expect(localTask("x").page_id).not.toBe(t.page_id);
+    expect(isLocal({ page_id: "1f2e3d4c-notion" })).toBe(false);
   });
 });
