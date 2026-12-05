@@ -240,7 +240,7 @@ fn spawn_tracker(app: AppHandle) {
             std::thread::sleep(TRACK_EVERY);
             let state = app.state::<AppState>();
             let timer = state.timer.lock().unwrap();
-            let mut conn = state.db.lock().unwrap();
+            let conn = state.db.lock().unwrap();
             let now = now_ms();
             let Some(snap) = timer.snapshot(now).filter(|s| !s.paused) else {
                 recorder.finish();
@@ -274,11 +274,12 @@ fn spawn_tracker(app: AppHandle) {
                 let mut verdict = classify::classify(&state.rules.lock().unwrap(), &fg.app, domain.as_deref());
                 // Nothing covers it yet: save the app's guess (if it has one) as a
                 // rule to check later. Distraction guesses block from the next tick.
+                // No re-categorising of past events here: a target seen for the first
+                // time has none (and changing a guess later does re-categorise).
                 if verdict.rule_id.is_none() {
                     if let Some((kind, pattern, category)) = guess::guess(&fg.app, domain.as_deref()) {
                         if db::insert_auto_rule(&conn, kind, &pattern, category, now).unwrap_or(false) {
                             if let Ok(rules) = db::list_rules(&conn) {
-                                let _ = db::reclassify_events(&mut conn, &rules);
                                 verdict = classify::classify(&rules, &fg.app, domain.as_deref());
                                 *state.rules.lock().unwrap() = rules;
                             }

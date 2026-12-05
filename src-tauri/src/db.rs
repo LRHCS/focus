@@ -465,9 +465,17 @@ pub fn upsert_rule(
     Ok(())
 }
 
+/// At most this many guesses wait to be checked; beyond that, unknown targets
+/// just stay unclassified (wildcard guesses like `*google*` add one rule per name).
+pub const MAX_AUTO_RULES: i64 = 200;
+
 /// Save a guess (guess.rs) as a rule marked `auto`. Never replaces a rule.
 /// Learning and Neutral are allowed during focus; Distractions are blocked.
 pub fn insert_auto_rule(conn: &Connection, kind: RuleKind, pattern: &str, category: Category, now: i64) -> rusqlite::Result<bool> {
+    let waiting: i64 = conn.query_row("SELECT COUNT(*) FROM rules WHERE auto = 1", [], |r| r.get(0))?;
+    if waiting >= MAX_AUTO_RULES {
+        return Ok(false);
+    }
     let n = conn.execute(
         "INSERT OR IGNORE INTO rules (kind, pattern, category, allowed_in_focus, auto, created_at) VALUES (?1, ?2, ?3, ?4, 1, ?5)",
         params![kind.as_str(), pattern, category.as_str(), category != Category::Distraction, now],
@@ -949,6 +957,16 @@ mod tests {
         assert_eq!(auto(&conn), [("somegame.exe".to_string(), false)]);
         confirm_auto_rules(&conn).unwrap();
         assert!(auto(&conn).is_empty());
+    }
+
+    #[test]
+    fn guesses_stop_at_the_cap() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        for i in 0..MAX_AUTO_RULES {
+            assert!(insert_auto_rule(&conn, RuleKind::Domain, &format!("s{i}.google.com"), Category::Neutral, 0).unwrap());
+        }
+        assert!(!insert_auto_rule(&conn, RuleKind::Domain, "one-more.google.com", Category::Neutral, 0).unwrap());
     }
 
     #[test]
