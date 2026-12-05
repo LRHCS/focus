@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AppWindow, Globe, Plus, Search, Trash2 } from "lucide-react";
-import { Button, CATEGORY_LABEL, PageHeader, Section, Select, Switch, TagSelect, TextInput, UnclassifiedList, useConfirm } from "../components/ui";
+import { AutoRulesList, Button, CATEGORY_LABEL, PageHeader, Section, Select, Switch, TagSelect, TextInput, UnclassifiedList, useConfirm } from "../components/ui";
 import { rules, type Rule, type RuleCategory, type RuleKind } from "../lib/rules";
 
 export default function RulesPage() {
@@ -72,7 +72,9 @@ export default function RulesPage() {
         ))}
       </div>
 
-      <Section title="Unclassified" description="Apps and sites you used that no rule covers. They count as Neutral and get blocked during focus.">
+      <AutoRulesList key={`auto-${version}`} onChange={() => run(Promise.resolve())} />
+
+      <Section title="Unclassified" description="Apps and sites you used that no rule covers and Focus couldn't guess. They count as Neutral and aren't blocked.">
         <UnclassifiedList key={version} sessionId={null} onChange={load} />
       </Section>
 

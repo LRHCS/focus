@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Check, ChevronRight } from "lucide-react";
 import { CategoryBar, Offenders, ScorePanel, scoreDetail, Timeline, TopList } from "../components/charts";
-import { Button, categoryColor, PageHeader, Panel, Readout, Section, UnclassifiedList } from "../components/ui";
+import { AutoRulesList, Button, categoryColor, PageHeader, Panel, Readout, Section, UnclassifiedList } from "../components/ui";
 import { bundles, summarize as summarizeBundles, type SessionBundle } from "../lib/aggregate";
 import { InsightGrid } from "../components/InsightCard";
 import { sessionInsights } from "../lib/insights";
@@ -112,6 +112,8 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
         <Section title={`Block attempts · ${sum.returned + sum.overrode}`} description={sum.returned + sum.overrode ? `${sum.returned} × back to work · ${sum.overrode} × override` : undefined}>
           <Offenders items={sum.worstOffenders} />
         </Section>
+
+        <AutoRulesList onChange={load} />
 
         <Section title="Unclassified" description="Pick a category to create a rule. Applies to past sessions too.">
           <UnclassifiedList sessionId={id} onChange={load} />

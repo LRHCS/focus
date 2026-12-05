@@ -15,7 +15,7 @@ import {
   type SelectHTMLAttributes,
 } from "react";
 import { ChevronDown, type LucideIcon } from "lucide-react";
-import { rules, type RuleCategory, type Unclassified } from "../lib/rules";
+import { rules, type Rule, type RuleCategory, type Unclassified } from "../lib/rules";
 import { formatDuration, type Category } from "../lib/session";
 
 // ---------- categories ----------
@@ -395,5 +395,59 @@ export function UnclassifiedList({ sessionId, onChange }: { sessionId: number | 
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Rules the app guessed for apps and sites you used (guess.rs): change any
+ * that's wrong, or accept them all. Renders nothing when there are none.
+ */
+export function AutoRulesList({ onChange }: { onChange?: () => void }) {
+  const [items, setItems] = useState<Rule[] | null>(null);
+  const load = () => rules.list().then((all) => setItems(all.filter((r) => r.auto && !r.is_system)));
+  useEffect(() => {
+    load();
+  }, []);
+  const after = async (action: Promise<unknown>) => {
+    await action;
+    await load();
+    onChange?.();
+  };
+
+  if (!items?.length) return null;
+  return (
+    <section className="mt-12">
+      <div className="flex items-end gap-4">
+        <div className="flex-1">
+          <h2 className="label">Tagged by Focus · {items.length}</h2>
+          <p className="mt-1 text-[13px] text-muted">Focus guessed these for you. Click a different tag to change one, or accept them all.</p>
+        </div>
+        <Button variant="primary" onClick={() => after(rules.confirmAuto())}>
+          Looks right
+        </Button>
+      </div>
+      <ul className="mt-4 divide-y divide-line border-y border-line">
+        {items.map((r) => (
+          <li key={r.id} className="flex h-10 items-center gap-3 px-1 hover:bg-hover">
+            <span className="min-w-0 flex-1 truncate font-mono text-[13px]" title={r.pattern}>
+              {r.pattern}
+            </span>
+            <span className="label w-10 text-right">{r.kind === "app" ? "app" : "site"}</span>
+            <span className="flex gap-1">
+              {(["learning", "neutral", "distraction"] as const).map((c) => (
+                <button
+                  key={c}
+                  onClick={() => after(rules.classify(r.kind, r.pattern, c))}
+                  className={`transition-opacity ${c === r.category ? "" : "opacity-30 hover:opacity-100"}`}
+                  title={c === r.category ? `Focus's guess: ${CATEGORY_LABEL[c]}` : `Change to ${CATEGORY_LABEL[c]}`}
+                >
+                  <Tag category={c} />
+                </button>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

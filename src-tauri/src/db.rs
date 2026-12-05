@@ -177,6 +177,10 @@ const MIGRATIONS: &[&str] = &[
 
     ALTER TABLE study_sessions ADD COLUMN task_queue TEXT NOT NULL DEFAULT '[]';
     "#,
+    // 4: rules the app guessed (guess.rs) until you check them.
+    r#"
+    ALTER TABLE rules ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// Open (or create) the database at `path` and bring its schema up to date.
@@ -421,7 +425,7 @@ use crate::classify::{self, Category, Rule, RuleKind};
 
 pub fn list_rules(conn: &Connection) -> rusqlite::Result<Vec<Rule>> {
     let mut stmt = conn.prepare(
-        "SELECT id, kind, pattern, category, allowed_in_focus, is_system FROM rules ORDER BY kind, pattern",
+        "SELECT id, kind, pattern, category, allowed_in_focus, is_system, auto FROM rules ORDER BY kind, pattern",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Rule {
@@ -435,12 +439,14 @@ pub fn list_rules(conn: &Connection) -> rusqlite::Result<Vec<Rule>> {
             },
             allowed_in_focus: r.get(4)?,
             is_system: r.get(5)?,
+            auto: r.get(6)?,
         })
     })?;
     rows.collect()
 }
 
 /// Add a rule, or update the existing one with the same kind + pattern.
+/// Either way it's now yours (no longer a guess).
 pub fn upsert_rule(
     conn: &Connection,
     kind: RuleKind,
@@ -452,9 +458,26 @@ pub fn upsert_rule(
     conn.execute(
         "INSERT INTO rules (kind, pattern, category, allowed_in_focus, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(kind, pattern) DO UPDATE SET category = excluded.category,
-                                                  allowed_in_focus = excluded.allowed_in_focus",
+                                                  allowed_in_focus = excluded.allowed_in_focus,
+                                                  auto = 0",
         params![kind.as_str(), pattern, category.as_str(), allowed_in_focus, now],
     )?;
+    Ok(())
+}
+
+/// Save a guess (guess.rs) as a rule marked `auto`. Never replaces a rule.
+/// Learning and Neutral are allowed during focus; Distractions are blocked.
+pub fn insert_auto_rule(conn: &Connection, kind: RuleKind, pattern: &str, category: Category, now: i64) -> rusqlite::Result<bool> {
+    let n = conn.execute(
+        "INSERT OR IGNORE INTO rules (kind, pattern, category, allowed_in_focus, auto, created_at) VALUES (?1, ?2, ?3, ?4, 1, ?5)",
+        params![kind.as_str(), pattern, category.as_str(), category != Category::Distraction, now],
+    )?;
+    Ok(n > 0)
+}
+
+/// "Looks right": the guesses become ordinary rules.
+pub fn confirm_auto_rules(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute("UPDATE rules SET auto = 0 WHERE auto = 1", [])?;
     Ok(())
 }
 
@@ -466,7 +489,7 @@ pub fn update_rule(
     allowed_in_focus: bool,
 ) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE rules SET pattern = ?2, category = ?3, allowed_in_focus = ?4 WHERE id = ?1",
+        "UPDATE rules SET pattern = ?2, category = ?3, allowed_in_focus = ?4, auto = 0 WHERE id = ?1",
         params![id, pattern, category.as_str(), allowed_in_focus],
     )?;
     Ok(())
@@ -908,6 +931,23 @@ mod tests {
         assert!(!c("chrome.exe", Some("youtube.com")).allowed_in_focus);
         assert!(c("explorer.exe", None).allowed_in_focus, "Windows shell is never blocked");
         assert!(c("chrome.exe", None).allowed_in_focus, "Chrome itself: sites are blocked by the extension");
+    }
+
+    #[test]
+    fn guesses_never_replace_rules_and_become_yours_when_changed() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        // steam.exe is a default rule: a guess can't overwrite it.
+        assert!(!insert_auto_rule(&conn, RuleKind::App, "steam.exe", Category::Learning, 0).unwrap());
+        assert!(insert_auto_rule(&conn, RuleKind::App, "obsidian.exe", Category::Learning, 0).unwrap());
+        assert!(insert_auto_rule(&conn, RuleKind::App, "somegame.exe", Category::Distraction, 0).unwrap());
+        let auto = |conn: &Connection| list_rules(conn).unwrap().into_iter().filter(|r| r.auto).map(|r| (r.pattern, r.allowed_in_focus)).collect::<Vec<_>>();
+        assert_eq!(auto(&conn), [("obsidian.exe".to_string(), true), ("somegame.exe".to_string(), false)]);
+        // Tagging it yourself (Unclassified list, block screen) makes it yours.
+        upsert_rule(&conn, RuleKind::App, "obsidian.exe", Category::Neutral, true, 0).unwrap();
+        assert_eq!(auto(&conn), [("somegame.exe".to_string(), false)]);
+        confirm_auto_rules(&conn).unwrap();
+        assert!(auto(&conn).is_empty());
     }
 
     #[test]

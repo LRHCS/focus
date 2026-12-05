@@ -8,7 +8,8 @@
 //!   `*.x` also matches `x` itself.
 //! - If several rules match, the most specific wins:
 //!   exact match > longer pattern > shorter pattern; on a tie the newest rule.
-//! - No match → Neutral, not allowed during focus.
+//! - No match → Neutral, allowed during focus (only Distractions are blocked;
+//!   the tracker first tries a guess from guess.rs, see lib.rs).
 
 use serde::{Deserialize, Serialize};
 
@@ -55,6 +56,8 @@ pub struct Rule {
     pub allowed_in_focus: bool,
     /// Windows shell processes etc. Hidden in the UI unless you ask for them.
     pub is_system: bool,
+    /// Guessed by the app (guess.rs), not checked by you yet.
+    pub auto: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -80,7 +83,7 @@ pub fn classify(rules: &[Rule], app: &str, domain: Option<&str>) -> Verdict {
         // Highest score wins; ties go to the newest rule (highest id).
         .max_by_key(|(score, r)| (*score, r.id))
         .map(|(_, r)| Verdict { category: r.category, allowed_in_focus: r.allowed_in_focus, rule_id: Some(r.id) })
-        .unwrap_or(Verdict { category: Category::Neutral, allowed_in_focus: false, rule_id: None })
+        .unwrap_or(Verdict { category: Category::Neutral, allowed_in_focus: true, rule_id: None })
 }
 
 /// How specifically `pattern` matches `value` (both lowercase); `None` = no match.
@@ -130,7 +133,7 @@ mod tests {
     use RuleKind::*;
 
     fn rule(id: i64, kind: RuleKind, pattern: &str, category: Category, allowed: bool) -> Rule {
-        Rule { id, kind, pattern: pattern.into(), category, allowed_in_focus: allowed, is_system: false }
+        Rule { id, kind, pattern: pattern.into(), category, allowed_in_focus: allowed, is_system: false, auto: false }
     }
 
     fn site(rules: &[Rule], domain: &str) -> (Category, Option<i64>) {
@@ -139,9 +142,9 @@ mod tests {
     }
 
     #[test]
-    fn unknown_is_neutral_and_not_allowed() {
+    fn unknown_is_neutral_and_allowed() {
         let v = classify(&[], "steam.exe", None);
-        assert_eq!(v, Verdict { category: Neutral, allowed_in_focus: false, rule_id: None });
+        assert_eq!(v, Verdict { category: Neutral, allowed_in_focus: true, rule_id: None });
     }
 
     #[test]

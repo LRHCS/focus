@@ -2,6 +2,7 @@ mod blocker;
 mod classify;
 mod db;
 mod export;
+mod guess;
 mod icon_file;
 mod notion;
 mod server;
@@ -239,7 +240,7 @@ fn spawn_tracker(app: AppHandle) {
             std::thread::sleep(TRACK_EVERY);
             let state = app.state::<AppState>();
             let timer = state.timer.lock().unwrap();
-            let conn = state.db.lock().unwrap();
+            let mut conn = state.db.lock().unwrap();
             let now = now_ms();
             let Some(snap) = timer.snapshot(now).filter(|s| !s.paused) else {
                 recorder.finish();
@@ -270,7 +271,21 @@ fn spawn_tracker(app: AppHandle) {
                     Some(t) if fg.app.eq_ignore_ascii_case("chrome.exe") => (t.domain, t.title),
                     _ => (None, fg.title),
                 };
-                let category = classify::classify(&state.rules.lock().unwrap(), &fg.app, domain.as_deref()).category;
+                let mut verdict = classify::classify(&state.rules.lock().unwrap(), &fg.app, domain.as_deref());
+                // Nothing covers it yet: save the app's guess (if it has one) as a
+                // rule to check later. Distraction guesses block from the next tick.
+                if verdict.rule_id.is_none() {
+                    if let Some((kind, pattern, category)) = guess::guess(&fg.app, domain.as_deref()) {
+                        if db::insert_auto_rule(&conn, kind, &pattern, category, now).unwrap_or(false) {
+                            if let Ok(rules) = db::list_rules(&conn) {
+                                let _ = db::reclassify_events(&mut conn, &rules);
+                                verdict = classify::classify(&rules, &fg.app, domain.as_deref());
+                                *state.rules.lock().unwrap() = rules;
+                            }
+                        }
+                    }
+                }
+                let category = verdict.category;
                 let sample = tracker::Sample {
                     app: fg.app,
                     title: if store_titles { Some(title) } else { None },
@@ -876,9 +891,15 @@ fn classify_target(
     category: classify::Category,
 ) -> Result<(), String> {
     let pattern = clean_pattern(&pattern)?;
-    let allowed = category == classify::Category::Learning;
+    let allowed = category != classify::Category::Distraction; // only distractions get blocked
     db::upsert_rule(&state.db.lock().unwrap(), kind, &pattern, category, allowed, now_ms()).map_err(to_err)?;
     rules_changed(&state)
+}
+
+/// "Looks right" on the app's guesses: they become ordinary rules.
+#[tauri::command]
+fn confirm_auto_rules(state: State<AppState>) -> Result<(), String> {
+    db::confirm_auto_rules(&state.db.lock().unwrap()).map_err(to_err)
 }
 
 #[tauri::command]
@@ -1243,6 +1264,7 @@ pub fn run() {
             get_active_block,
             resolve_block,
             tag_block,
+            confirm_auto_rules,
             get_range,
             export_csv,
             open_sign_in,
