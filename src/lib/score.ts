@@ -16,7 +16,7 @@
  * a visit is a stay of at least 5 s, and distractions in a row are one visit.
  * All constants live in ScoreConfig and can be changed in Settings.
  */
-import { activeMs, type BlockRow, type EventRow, type PhaseRow } from "./session";
+import { activeMs, type BlockRow, type EventRow, type PhaseRow, type SessionRow } from "./session";
 
 export type ScoreConfig = {
   weights: { learning: number; distractions: number; deepFocus: number; blocks: number };
@@ -47,7 +47,15 @@ export function withDefaults(saved: Partial<ScoreConfig> | null): ScoreConfig {
 /** Sessions with less focus time than this get no score (too little data). */
 export const MIN_FOCUS_MS_FOR_SCORE = 60_000;
 
-export type ScoreInput = { phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[] };
+/** `session` is only needed for sessions synced from another PC (their score comes along). */
+export type ScoreInput = { phases: PhaseRow[]; events: EventRow[]; blocks: BlockRow[]; session?: Pick<SessionRow, "remote_score"> };
+
+/**
+ * The score of a session recorded on another PC (Focus Social sync). Its event
+ * log stays on that PC, so the score can't be computed here; the PC that
+ * recorded it sends it along. `blocks` = each focus block's, in time order.
+ */
+export type RemoteScore = { session: ScoreBreakdown; blocks: ScoreBreakdown[] };
 
 export type ScoreBreakdown = {
   /** 0–100, or null if there wasn't enough focus time. */
@@ -143,6 +151,8 @@ function longestStretch(events: EventRow[], debounceMs: number, counts: (e: Even
 }
 
 export function sessionScore(input: ScoreInput, cfg: ScoreConfig = DEFAULT_SCORE_CONFIG): ScoreBreakdown {
+  const remote = input.session?.remote_score;
+  if (remote) return remote.session;
   const debounceMs = cfg.debounceSec * 1000;
   const focusPhases = input.phases.filter((p) => p.kind === "focus");
   const focusIds = new Set(focusPhases.map((p) => p.id));
@@ -191,12 +201,13 @@ export function sessionScore(input: ScoreInput, cfg: ScoreConfig = DEFAULT_SCORE
 
 /** Measured score of each focus block on its own, in time order. */
 export function blockScores(input: ScoreInput, cfg: ScoreConfig = DEFAULT_SCORE_CONFIG): { phase: PhaseRow; score: ScoreBreakdown }[] {
+  const remote = input.session?.remote_score;
   return input.phases
     .filter((p) => p.kind === "focus")
     .sort((a, b) => a.started_at - b.started_at)
-    .map((phase) => ({
+    .map((phase, i) => ({
       phase,
-      score: sessionScore(
+      score: remote?.blocks[i] ?? sessionScore(
         {
           phases: [phase],
           events: input.events.filter((e) => e.phase_id === phase.id),
@@ -205,6 +216,11 @@ export function blockScores(input: ScoreInput, cfg: ScoreConfig = DEFAULT_SCORE_
         cfg,
       ),
     }));
+}
+
+/** What a session synced to your other PCs carries as its score. */
+export function remoteScore(input: ScoreInput, cfg: ScoreConfig = DEFAULT_SCORE_CONFIG): RemoteScore {
+  return { session: sessionScore(input, cfg), blocks: blockScores(input, cfg).map((b) => b.score) };
 }
 
 /** Average of several sessions' scores, weighted by their focus time. */

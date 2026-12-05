@@ -8,7 +8,7 @@ const at = (y: number, m: number, d: number, h: number, min = 0) => new Date(y, 
 let id = 1;
 function bundle(start: number, focusMin: number, events: [string, Category, string | null, number][] = [], blocks: BlockRow["outcome"][] = []): SessionBundle {
   const sid = id++;
-  const session: SessionRow = { id: sid, started_at: start, ended_at: start + focusMin * MIN, focus_min: 25, break_min: 5, task_label: null };
+  const session: SessionRow = { id: sid, started_at: start, ended_at: start + focusMin * MIN, focus_min: 25, break_min: 5, task_label: null, origin: null, remote_score: null };
   const p: PhaseRow = { id: id++, session_id: sid, kind: "focus", started_at: start, ended_at: start + focusMin * MIN, paused_ms: 0, completed: true };
   let t = start;
   const evs: EventRow[] = events.map(([app, category, domain, min]) => {

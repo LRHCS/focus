@@ -76,7 +76,7 @@ export function makeSession(spec: SessionSpec): SessionBundle {
   });
 
   return {
-    session: { id: sid, started_at: spec.start, ended_at: t, focus_min: spec.focusMin ?? 25, break_min: spec.breakMin ?? 5, task_label: spec.label ?? null },
+    session: { id: sid, started_at: spec.start, ended_at: t, focus_min: spec.focusMin ?? 25, break_min: spec.breakMin ?? 5, task_label: spec.label ?? null, origin: null, remote_score: null },
     phases,
     events,
     blocks,

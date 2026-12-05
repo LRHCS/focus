@@ -38,6 +38,8 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
   const date = new Date(session.started_at).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
   const min = (ms: number) => Math.round(ms / 60_000);
   const insights = sessionInsights({ current: detail, history, cfg: config });
+  // Synced from another PC: its score came along, its app and site details stayed there.
+  const remote = session.origin !== null;
 
   return (
     <>
@@ -51,6 +53,7 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
         description={
           <span className="font-mono text-[13px]">
             {date} · {time(session.started_at)} → {session.ended_at ? time(session.ended_at) : "…"}
+            {remote && " · recorded on another PC (apps and sites stay there)"}
           </span>
         }
       />
@@ -92,11 +95,13 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
           <Timeline phases={detail.phases} events={detail.events} />
         </Section>
 
-        <Section title="Focus time by category">
-          <CategoryBar ms={sum.categoryMs} />
-        </Section>
+        {!remote && (
+          <Section title="Focus time by category">
+            <CategoryBar ms={sum.categoryMs} />
+          </Section>
+        )}
 
-        <div className="mt-12 grid grid-cols-2 gap-8">
+        <div className={`mt-12 grid grid-cols-2 gap-8 ${remote ? "hidden" : ""}`}>
           <div>
             <Section title="Top apps">
               <TopList items={sum.topApps} empty="No apps tracked." />

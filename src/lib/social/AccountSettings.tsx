@@ -3,6 +3,7 @@ import { LogOut } from "lucide-react";
 import { Button, Section, useConfirm } from "../../components/ui";
 import { useAccount } from "./account";
 import { auth } from "./api";
+import { lastSync } from "./deviceSync";
 
 export default function AccountSettings() {
   const { session } = useAccount();
@@ -14,8 +15,18 @@ export default function AccountSettings() {
       auth.signOut();
   };
 
+  const sync = lastSync();
+  const status = !sync
+    ? "Not synced yet."
+    : sync.error
+      ? `Last sync failed: ${sync.error}`
+      : `Last synced ${new Date(sync.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`;
+
   return (
-    <Section title="Account" description={`Signed in as ${session.user.email ?? "you"}.`}>
+    <Section
+      title="Account"
+      description={`Signed in as ${session.user.email ?? "you"}. Sessions, tasks, rules and settings sync with your other PCs every minute; which apps and sites you used stays on each PC. ${status}`}
+    >
       <Button variant="ghost" icon={LogOut} onClick={signOut}>
         Sign out
       </Button>

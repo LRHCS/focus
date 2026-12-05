@@ -1,6 +1,6 @@
 # Focus
 
-Pomodoro study app for Windows 11 with activity tracking, soft blocking and session insights. Everything stays local (the optional Focus Social build adds friends and rankings, see the end). See [PLAN.md](PLAN.md).
+Pomodoro study app for Windows 11 with activity tracking, soft blocking and session insights. Everything stays local (the optional Focus Social build syncs your study between your PCs, see the end). See [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -81,27 +81,31 @@ The one part of the app that uses the internet: it reads task titles, due dates 
 
 Starting a session lists open tasks due in the next 7 days (overdue included), or all open tasks. The ones you pick become a queue. While the session runs, **✓ Done** (main window or mini timer) ticks the task off in Notion and starts the next one. **Skip** moves it to the end of the queue. If Notion can't be reached, Done is saved locally and retried every minute. The report shows focus time per task.
 
-## Focus Social (login, friends, ranking, study rooms)
+## Focus Social (sign-in and sync between your PCs)
 
 There are two installers:
 
 | Installer | What it is |
 |---|---|
-| `Focus_<version>_x64_en-US.msi` | Everything above. Offline apart from Notion; contains no login or social code at all. |
-| `Focus Social_<version>_x64_en-US.msi` | The same, plus accounts: a sign-in screen covers the window until you're signed in, a **Friends** page (add friends, this week's ranking, who's studying now, study rooms) and **Settings → Account**. |
+| `Focus_<version>_x64_en-US.msi` | Everything above. Offline apart from Notion; contains no login or sync code at all. |
+| `Focus Social_<version>_x64_en-US.msi` | The same, plus an account: a sign-in screen covers the window until you're signed in, then your study follows you to every PC you sign in on. **Settings → Account** shows when it last synced. |
 
 Both use the same data folder, so switching keeps your history. They share one installer identity (`upgradeCode` in both Tauri configs): installing one removes the other, so only one Focus is ever installed and running.
 
-**Usernames are unique.** The database refuses a second account with the same username (`unique` in `supabase/schema.sql`); while you type, the app checks it live and offers free alternatives (`ana2`, `ana_2`, …). Usernames are lowercase, so "Ana" and "ana" are the same name. Display names don't have to be unique: friends are always added by username, and lists show the `@username` next to the name. You can change both in Settings → Account; friendships stay, because they're stored by account, not by name.
+**What syncs** (every minute, and right after a session ends):
 
-**What Focus Social shares, and with whom:** per study day your focus time, completed focus blocks and focus score; while a session runs, its phase, end time and label. Only you and friends you've accepted can read it (row-level security in [`supabase/schema.sql`](supabase/schema.sql)). A room you host also shares its timer and label with its members and your friends. Apps, sites, window titles, events and blocks never leave the PC.
+- **Finished sessions** with their focus blocks, breaks, label, tasks, blocked attempts and focus score. A session from another PC appears in History, Insights and the charts like any other; its report says "recorded on another PC".
+- **Rules** (including deletions and the app's guesses) and these **settings**: theme, accent colour, icon style, default focus / break length, day start, score weights, idle minutes, sound, and which Notion database holds your tasks.
+- If the same rule or setting is changed on two PCs, the later change wins.
 
-**Study rooms.** Switch on **Open a room** on the Session page before you start: you become the host and get a 6-character code. Friends see the room on their Friends page and click **Join**; anyone else joins with the code. Everyone's timer follows the host's: the same phases and end times, so all PCs switch to a break at the same moment (each timer switches by itself; only the host's pause, skip and start focus travel over the network, picked up within about 3 s). Only the host can pause or skip; the others can leave at any time. When the host ends the session, the room closes and everyone's session ends with it. Each person's session, tracking and score stay their own; the mini timer shows the code and who's in. A room whose host hasn't been heard from for 3 minutes counts as closed. Timer times come from the host's clock, so PCs whose clocks differ by a few seconds switch a few seconds apart (Windows syncs the clock automatically).
+**What stays on each PC:** the event log, that is which apps and sites you used and their window titles. That's why a session from another PC brings its score along instead of having it recomputed, and why it adds no time to "Top apps / sites" or "Focus time by category". Also local: the hotkey, "store window titles", and the Notion secret (Windows Credential Manager).
+
+Only you can read your data: every table has row-level security `user_id = auth.uid()` ([`supabase/schema.sql`](supabase/schema.sql)).
 
 ### Set up the backend (once)
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. **SQL Editor** → paste all of `supabase/schema.sql` → Run. (After an update that changes the file, run it again: it only adds what's missing.)
+2. **SQL Editor** → paste all of `supabase/schema.sql` → Run. (After an update that changes the file, run it again: it only adds what's missing.) Coming from the friends / study rooms version (1.3.0 development builds)? Also run `supabase/cleanup-friends.sql` to drop those tables.
 3. **Authentication → URL Configuration → Redirect URLs**: add `http://127.0.0.1:47821/auth/callback`.
 4. **Authentication → Sign In / Providers**:
    - **Email**: on. Keep "Confirm email" on (new accounts get a link) or turn it off for quicker testing.

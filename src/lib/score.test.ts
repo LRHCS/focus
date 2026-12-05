@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockScores, countDistractions, DEFAULT_SCORE_CONFIG, longestLearning, longestOnTask, sessionScore, weightedScore, withDefaults, type ScoreInput } from "./score";
+import { blockScores, countDistractions, DEFAULT_SCORE_CONFIG, longestLearning, longestOnTask, remoteScore, sessionScore, weightedScore, withDefaults, type ScoreInput } from "./score";
 import type { BlockRow, Category, EventRow, PhaseRow } from "./session";
 
 const S = 1000;
@@ -228,5 +228,22 @@ describe("weightedScore", () => {
     const make = (score: number | null, focusMs: number) => ({ ...sessionScore({ phases: [], events: [], blocks: [] }), score, focusMs });
     expect(weightedScore([make(100, 3 * MIN), make(50, 1 * MIN), make(null, 0)])).toBe(88);
     expect(weightedScore([make(null, 0)])).toBeNull();
+  });
+});
+
+describe("sessions from another PC (sync)", () => {
+  it("use the score sent along, since their events stay on that PC", () => {
+    const a = phase("focus", 0, 25 * MIN);
+    const b = phase("focus", 30 * MIN, 55 * MIN);
+    const recorded: ScoreInput = {
+      phases: [a, b],
+      events: [ev(a, 0, 25 * MIN, "Code.exe", "learning"), ev(b, 30 * MIN, 55 * MIN, "steam.exe", "distraction")],
+      blocks: [],
+    };
+    const sent = remoteScore(recorded);
+    // Here: same phases, no events.
+    const here: ScoreInput = { phases: [a, b], events: [], blocks: [], session: { remote_score: sent } };
+    expect(sessionScore(here)).toEqual(sessionScore(recorded));
+    expect(blockScores(here).map((x) => x.score.score)).toEqual(blockScores(recorded).map((x) => x.score.score));
   });
 });

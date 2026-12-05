@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { PhaseKind } from "./timer";
+import type { RemoteScore } from "./score";
 
 /** Mirrors `db::SessionDetail` in src-tauri/src/db.rs. */
 export type SessionRow = {
@@ -9,6 +10,10 @@ export type SessionRow = {
   focus_min: number;
   break_min: number;
   task_label: string | null;
+  /** "<device>:<id>" when the session was recorded on another PC (Focus Social sync). */
+  origin: string | null;
+  /** That session's score, computed there (its event log stays there). */
+  remote_score: RemoteScore | null;
 };
 export type PhaseRow = {
   id: number;

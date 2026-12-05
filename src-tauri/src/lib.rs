@@ -6,6 +6,7 @@ mod guess;
 mod icon_file;
 mod notion;
 mod server;
+mod sync;
 mod timer;
 mod tracker;
 mod win;
@@ -842,6 +843,88 @@ fn confirm_auto_rules(state: State<AppState>) -> Result<(), String> {
     db::confirm_auto_rules(&state.db.lock().unwrap()).map_err(to_err)
 }
 
+// ---------- device sync (Focus Social; the cloud side is src/lib/social/deviceSync.ts) ----------
+
+#[tauri::command]
+fn sync_device_id(state: State<AppState>) -> Result<String, String> {
+    sync::device_id(&state.db.lock().unwrap())
+}
+
+/// Up to 50 of this PC's finished sessions not yet in the cloud.
+#[tauri::command]
+fn sync_sessions_to_upload(state: State<AppState>) -> Result<Vec<i64>, String> {
+    sync::sessions_to_upload(&state.db.lock().unwrap(), 50).map_err(to_err)
+}
+
+#[tauri::command]
+fn sync_mark_uploaded(state: State<AppState>, ids: Vec<i64>) -> Result<(), String> {
+    sync::mark_uploaded(&state.db.lock().unwrap(), &ids).map_err(to_err)
+}
+
+#[derive(serde::Deserialize)]
+struct Incoming {
+    origin: String,
+    data: sync::SyncedSession,
+}
+
+/// Save sessions from your other PCs. One that doesn't fit is skipped (and
+/// reported in the log), so it can't stop the others. Returns how many were saved.
+#[tauri::command]
+fn sync_import_sessions(state: State<AppState>, sessions: Vec<Incoming>) -> usize {
+    let mut conn = state.db.lock().unwrap();
+    let mut saved = 0;
+    for s in &sessions {
+        let valid_origin = s.origin.len() <= 100 && s.origin.contains(':');
+        match valid_origin.then(|| sync::import_session(&mut conn, &s.origin, &s.data)) {
+            Some(Ok(())) => saved += 1,
+            Some(Err(e)) => eprintln!("sync: skipped session {}: {e}", s.origin),
+            None => eprintln!("sync: skipped session with a bad origin"),
+        }
+    }
+    saved
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Changes {
+    rules: Vec<sync::SyncedRule>,
+    settings: Vec<sync::SyncedSetting>,
+}
+
+/// Rule and setting changes made here after the given times.
+#[tauri::command]
+fn sync_local_changes(state: State<AppState>, rules_since: i64, settings_since: i64) -> Result<Changes, String> {
+    let conn = state.db.lock().unwrap();
+    Ok(Changes {
+        rules: sync::rules_changed_since(&conn, rules_since).map_err(to_err)?,
+        settings: sync::settings_changed_since(&conn, settings_since).map_err(to_err)?,
+    })
+}
+
+/// Apply rule and setting changes from the cloud where they're newer. Returns
+/// the settings that changed, so the windows can update (accent, icon).
+#[tauri::command]
+fn sync_apply(app: AppHandle, changes: Changes) -> Result<Vec<String>, String> {
+    let state = app.state::<AppState>();
+    let mut applied = Vec::new();
+    let rules_changed_here = {
+        let conn = state.db.lock().unwrap();
+        for s in &changes.settings {
+            let allowed = sync::SYNCED_SETTINGS.contains(&s.key.as_str()) && check_setting(&s.key, Some(&s.value)).is_ok();
+            if allowed && sync::apply_setting(&conn, s).map_err(to_err)? {
+                if s.key == "theme" {
+                    apply_theme(&app, s.value.as_str());
+                }
+                applied.push(s.key.clone());
+            }
+        }
+        sync::apply_rules(&conn, &changes.rules).map_err(to_err)?
+    }; // unlocked before rules_changed locks again
+    if rules_changed_here {
+        rules_changed(&state)?;
+    }
+    Ok(applied)
+}
+
 #[tauri::command]
 fn list_unclassified(state: State<AppState>, session_id: Option<i64>) -> Result<Vec<db::Unclassified>, String> {
     let conn = state.db.lock().unwrap();
@@ -1202,6 +1285,12 @@ pub fn run() {
             resolve_block,
             tag_block,
             confirm_auto_rules,
+            sync_device_id,
+            sync_sessions_to_upload,
+            sync_mark_uploaded,
+            sync_import_sessions,
+            sync_local_changes,
+            sync_apply,
             get_range,
             export_csv,
             open_sign_in,

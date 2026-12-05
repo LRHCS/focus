@@ -181,7 +181,30 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE rules ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 5: device sync (Focus Social, sync.rs).
+    //    - A session from another PC has `origin` = "<device id>:<its id there>" and
+    //      brings its score along (`remote_score`, JSON), since its events stay there.
+    //    - `uploaded` = this PC's session is saved in the cloud.
+    //    - Rules and settings remember when they last changed, so the newer
+    //      change wins; a deleted rule leaves a note in `deleted_rules`.
+    r#"
+    ALTER TABLE study_sessions ADD COLUMN origin TEXT;
+    ALTER TABLE study_sessions ADD COLUMN remote_score TEXT;
+    ALTER TABLE study_sessions ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0;
+    CREATE UNIQUE INDEX study_sessions_origin ON study_sessions(origin);
+    ALTER TABLE rules ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE settings ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE deleted_rules (
+        kind        TEXT NOT NULL,
+        pattern     TEXT NOT NULL,
+        deleted_at  INTEGER NOT NULL,
+        PRIMARY KEY (kind, pattern)
+    );
+    "#,
 ];
+
+/// "Now" in Unix ms, inside SQL (for change times of rules and settings).
+pub const SQL_NOW_MS: &str = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 
 /// Open (or create) the database at `path` and bring its schema up to date.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
@@ -456,12 +479,13 @@ pub fn upsert_rule(
     now: i64,
 ) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO rules (kind, pattern, category, allowed_in_focus, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO rules (kind, pattern, category, allowed_in_focus, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
          ON CONFLICT(kind, pattern) DO UPDATE SET category = excluded.category,
                                                   allowed_in_focus = excluded.allowed_in_focus,
-                                                  auto = 0",
+                                                  auto = 0, updated_at = excluded.updated_at",
         params![kind.as_str(), pattern, category.as_str(), allowed_in_focus, now],
     )?;
+    conn.execute("DELETE FROM deleted_rules WHERE kind = ?1 AND pattern = ?2", params![kind.as_str(), pattern])?;
     Ok(())
 }
 
@@ -477,7 +501,7 @@ pub fn insert_auto_rule(conn: &Connection, kind: RuleKind, pattern: &str, catego
         return Ok(false);
     }
     let n = conn.execute(
-        "INSERT OR IGNORE INTO rules (kind, pattern, category, allowed_in_focus, auto, created_at) VALUES (?1, ?2, ?3, ?4, 1, ?5)",
+        "INSERT OR IGNORE INTO rules (kind, pattern, category, allowed_in_focus, auto, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)",
         params![kind.as_str(), pattern, category.as_str(), category != Category::Distraction, now],
     )?;
     Ok(n > 0)
@@ -485,7 +509,7 @@ pub fn insert_auto_rule(conn: &Connection, kind: RuleKind, pattern: &str, catego
 
 /// "Looks right": the guesses become ordinary rules.
 pub fn confirm_auto_rules(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute("UPDATE rules SET auto = 0 WHERE auto = 1", [])?;
+    conn.execute(&format!("UPDATE rules SET auto = 0, updated_at = {SQL_NOW_MS} WHERE auto = 1"), [])?;
     Ok(())
 }
 
@@ -496,15 +520,30 @@ pub fn update_rule(
     category: Category,
     allowed_in_focus: bool,
 ) -> rusqlite::Result<()> {
+    // Renaming a rule = the old pattern is gone (so other PCs drop it too).
+    note_deleted_rule(conn, id, Some(pattern))?;
     conn.execute(
-        "UPDATE rules SET pattern = ?2, category = ?3, allowed_in_focus = ?4, auto = 0 WHERE id = ?1",
+        &format!("UPDATE rules SET pattern = ?2, category = ?3, allowed_in_focus = ?4, auto = 0, updated_at = {SQL_NOW_MS} WHERE id = ?1"),
         params![id, pattern, category.as_str(), allowed_in_focus],
     )?;
     Ok(())
 }
 
 pub fn delete_rule(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    note_deleted_rule(conn, id, None)?;
     conn.execute("DELETE FROM rules WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Remember that rule `id`'s pattern is gone (unless it is being kept as `new_pattern`).
+fn note_deleted_rule(conn: &Connection, id: i64, new_pattern: Option<&str>) -> rusqlite::Result<()> {
+    conn.execute(
+        &format!(
+            "INSERT OR REPLACE INTO deleted_rules (kind, pattern, deleted_at)
+             SELECT kind, pattern, {SQL_NOW_MS} FROM rules WHERE id = ?1 AND pattern IS NOT ?2"
+        ),
+        params![id, new_pattern],
+    )?;
     Ok(())
 }
 
@@ -583,8 +622,10 @@ pub fn get_setting(conn: &Connection, key: &str) -> rusqlite::Result<Option<serd
 
 pub fn set_setting(conn: &Connection, key: &str, value: &serde_json::Value) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO settings (key, value) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        &format!(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, {SQL_NOW_MS})
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+        ),
         params![key, value.to_string()],
     )?;
     Ok(())
@@ -598,6 +639,10 @@ pub struct SessionRow {
     pub focus_min: i64,
     pub break_min: i64,
     pub task_label: Option<String>,
+    /// Set when the session was recorded on another PC (see migration 5).
+    pub origin: Option<String>,
+    /// That session's score, computed there (src/lib/score.ts RemoteScore).
+    pub remote_score: Option<serde_json::Value>,
 }
 
 #[derive(Serialize)]
@@ -632,7 +677,7 @@ pub struct RangeData {
 
 fn load_sessions(conn: &Connection, where_sql: &str, params: impl rusqlite::Params) -> rusqlite::Result<Vec<SessionRow>> {
     let sql = format!(
-        "SELECT id, started_at, ended_at, focus_min, break_min, task_label FROM study_sessions
+        "SELECT id, started_at, ended_at, focus_min, break_min, task_label, origin, remote_score FROM study_sessions
          WHERE {where_sql} ORDER BY started_at"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -644,6 +689,8 @@ fn load_sessions(conn: &Connection, where_sql: &str, params: impl rusqlite::Para
             focus_min: r.get(3)?,
             break_min: r.get(4)?,
             task_label: r.get(5)?,
+            origin: r.get(6)?,
+            remote_score: r.get::<_, Option<String>>(7)?.and_then(|s| serde_json::from_str(&s).ok()),
         })
     })?;
     rows.collect()
@@ -864,7 +911,7 @@ mod tests {
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
         assert_eq!(
             table_names(&conn).unwrap(),
-            ["block_events", "events", "phases", "rules", "session_tasks", "settings", "study_sessions", "tasks"]
+            ["block_events", "deleted_rules", "events", "phases", "rules", "session_tasks", "settings", "study_sessions", "tasks"]
         );
     }
 
