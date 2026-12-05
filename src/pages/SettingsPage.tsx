@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Copy, Download, Eye, EyeOff, RefreshCw } from "lucide-react";
-import { Button, PageHeader, Section, Segmented, Select, Switch, Tabs, TextInput, useConfirm, useRemembered } from "../components/ui";
+import { Button, PageHeader, Row, Rows, Section, Segmented, Select, Switch, Tabs, TextInput, useConfirm, useRemembered } from "../components/ui";
 import { detectConfig, doneOption, notion, sourceName, type DoneMapping, type NotionConfig, type PropSchema } from "../lib/notion";
 import { addDays, dayKey, dayRange } from "../lib/aggregate";
 import { DEFAULT_SCORE_CONFIG, withDefaults, type ScoreConfig } from "../lib/score";
@@ -129,25 +129,6 @@ export default function SettingsPage() {
         )}
       </div>
     </>
-  );
-}
-
-/** Rows separated by hairlines. */
-function Rows({ children }: { children: ReactNode }) {
-  return <div className="divide-y divide-line border-y border-line">{children}</div>;
-}
-
-/** Label + description on the left, control on the right. */
-function Row({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-8 px-1 py-4">
-      <div className="min-w-0 flex-1">
-        <div className="font-medium">{label}</div>
-        {hint && <div className="mt-1 max-w-md text-[12.5px] text-muted">{hint}</div>}
-        {error && <div className="mt-1 text-[12.5px] text-danger">{error}</div>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
   );
 }
 

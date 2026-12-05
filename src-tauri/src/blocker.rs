@@ -50,6 +50,18 @@ impl Outcome {
     }
 }
 
+/// Session id of blocks shown because another of your PCs is in a focus block
+/// (Focus Social, "block on my other PCs"). This PC has no session then, so
+/// such blocks aren't logged.
+pub const FROM_OTHER_PC: i64 = 0;
+
+/// While another PC focuses until `until`: the (session, phase) blocking runs
+/// under. The phase id is made up from that end time (negative, so it never
+/// matches a real phase), so an override here lasts for that focus block.
+pub fn other_pc_phase(until: Option<i64>, now: i64) -> Option<(i64, i64)> {
+    until.filter(|&u| u > now).map(|u| (FROM_OTHER_PC, -u))
+}
+
 /// A block that's currently shown and waiting for a decision.
 #[derive(Clone, Debug, Serialize)]
 pub struct Pending {
@@ -232,5 +244,16 @@ mod tests {
         assert!(b.clear_shown());
         assert!(b.resolve_site("reddit.com", Outcome::Returned, T0).is_err());
         assert!(!b.clear_shown());
+    }
+
+    #[test]
+    fn another_pc_focusing_blocks_here_until_its_block_ends() {
+        assert_eq!(other_pc_phase(None, 1_000), None);
+        assert_eq!(other_pc_phase(Some(900), 1_000), None, "already over");
+        let (session, phase) = other_pc_phase(Some(5_000), 1_000).unwrap();
+        assert_eq!(session, FROM_OTHER_PC);
+        let b = Blocks::default();
+        assert!(b.should_block(Some(phase), false, TargetKind::App, "steam.exe", 1_000));
+        assert!(!b.should_block(Some(phase), true, TargetKind::App, "code.exe", 1_000), "allowed stays allowed");
     }
 }

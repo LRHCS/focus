@@ -405,6 +405,9 @@ fn id_list(ids: &[i64]) -> String {
 // ---------- block events ----------
 
 pub fn insert_block_event(conn: &Connection, p: &crate::blocker::Pending, outcome: &str, at: i64) -> rusqlite::Result<()> {
+    if p.session_id == crate::blocker::FROM_OTHER_PC {
+        return Ok(()); // blocked for another PC's focus block: no session here to log it in
+    }
     conn.execute(
         "INSERT INTO block_events (session_id, phase_id, at, kind, target, outcome) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![p.session_id, p.phase_id, at, p.kind.as_str(), p.target, outcome],

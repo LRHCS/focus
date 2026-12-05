@@ -451,3 +451,22 @@ export function AutoRulesList({ onChange }: { onChange?: () => void }) {
     </section>
   );
 }
+
+/** Rows separated by hairlines. */
+export function Rows({ children }: { children: ReactNode }) {
+  return <div className="divide-y divide-line border-y border-line">{children}</div>;
+}
+
+/** Label + description on the left, control on the right. */
+export function Row({ label, hint, error, children }: { label: string; hint?: string; error?: string | null; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-8 px-1 py-4">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">{label}</div>
+        {hint && <div className="mt-1 max-w-md text-[12.5px] text-muted">{hint}</div>}
+        {error && <div className="mt-1 text-[12.5px] text-danger">{error}</div>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}

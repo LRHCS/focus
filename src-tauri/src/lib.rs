@@ -66,6 +66,9 @@ struct AppState {
     data_dir: std::path::PathBuf,
     /// The current app icon as an .ico file (accent or mono), for pinned taskbar buttons.
     icon_path: Mutex<Option<std::path::PathBuf>>,
+    /// Focus Social: until when another of your PCs is in a focus block, if
+    /// "block on my other PCs" is on here (set by the app, `set_other_pc_focus`).
+    other_pc_focus: Mutex<Option<i64>>,
 }
 
 const KEEP_BACKUPS: usize = 14;
@@ -79,15 +82,17 @@ fn backup_db(state: &AppState) {
 }
 
 /// (session id, phase id) while an unpaused focus phase runs; blocking only
-/// happens then.
+/// happens then. Without one here, another of your PCs being in a focus block
+/// counts too (Focus Social option; see blocker::other_pc_phase).
 fn focus_phase(state: &AppState, now: i64) -> Option<(i64, i64)> {
-    state
+    let here = state
         .timer
         .lock()
         .unwrap()
         .snapshot(now)
         .filter(|s| s.kind == timer::PhaseKind::Focus && !s.paused)
-        .map(|s| (s.session_id, s.phase_id))
+        .map(|s| (s.session_id, s.phase_id));
+    here.or_else(|| blocker::other_pc_phase(*state.other_pc_focus.lock().unwrap(), now))
 }
 
 fn now_ms() -> i64 {
@@ -657,7 +662,7 @@ fn end_session_now(app: &AppHandle) -> Result<(), String> {
 fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), String> {
     let int_in = |lo: i64, hi: i64| value.is_none_or(|v| v.as_i64().is_some_and(|n| (lo..=hi).contains(&n)));
     let valid = match key {
-        "store_titles" | "sound" => value.is_none_or(|v| v.is_boolean()),
+        "store_titles" | "sound" | "block_with_other_pcs" => value.is_none_or(|v| v.is_boolean()),
         "idle_minutes" => int_in(1, 30),
         "default_focus_min" => int_in(1, 180),
         "default_break_min" => int_in(1, 60),
@@ -859,6 +864,15 @@ fn sync_sessions_to_upload(state: State<AppState>) -> Result<Vec<i64>, String> {
 #[tauri::command]
 fn sync_mark_uploaded(state: State<AppState>, ids: Vec<i64>) -> Result<(), String> {
     sync::mark_uploaded(&state.db.lock().unwrap(), &ids).map_err(to_err)
+}
+
+/// "Block on my other PCs": another PC is in a focus block until `until`
+/// (None = none is). At most 4 hours ahead, so a bad value can't block for long;
+/// it also ends by itself when that time passes.
+#[tauri::command]
+fn set_other_pc_focus(state: State<AppState>, until: Option<i64>) {
+    let now = now_ms();
+    *state.other_pc_focus.lock().unwrap() = until.filter(|&u| u > now && u <= now + 4 * 3_600_000);
 }
 
 #[derive(serde::Deserialize)]
@@ -1183,6 +1197,7 @@ pub fn run() {
                 token: Mutex::new(token),
                 data_dir: dir.clone(),
                 icon_path: Mutex::new(None),
+                other_pc_focus: Mutex::new(None),
             });
             backup_db(&app.state::<AppState>());
 
@@ -1291,6 +1306,7 @@ pub fn run() {
             sync_import_sessions,
             sync_local_changes,
             sync_apply,
+            set_other_pc_focus,
             get_range,
             export_csv,
             open_sign_in,

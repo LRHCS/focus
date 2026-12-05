@@ -100,6 +100,8 @@ Both use the same data folder, so switching keeps your history. They share one i
 
 **What stays on each PC:** the event log, that is which apps and sites you used and their window titles. That's why a session from another PC brings its score along instead of having it recomputed, and why it adds no time to "Top apps / sites" or "Focus time by category". Also local: the hotkey, "store window titles", and the Notion secret (Windows Credential Manager).
 
+**Block on this PC while another one focuses** (Settings → Account, off by default, per PC): while a focus block runs on another PC signed in to the same account, this PC blocks distraction apps and sites too, within about 20 s. It tracks nothing and starts no session, so these blocks aren't logged anywhere; "Override" still works after 5 s and lasts for that focus block. Each PC says whether it's focusing in `device_status` (until when, renewed every minute); one that hasn't been heard from for 3 minutes counts as not focusing.
+
 Only you can read your data: every table has row-level security `user_id = auth.uid()` ([`supabase/schema.sql`](supabase/schema.sql)).
 
 ### Set up the backend (once)

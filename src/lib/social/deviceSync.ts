@@ -136,6 +136,30 @@ async function downloadChanges(user: string) {
   pulled.set(nextFrom([...rules, ...settings], from));
 }
 
+// ---------- block on my other PCs ----------
+// Each PC writes whether it's in a focus block (device_status.focus_until). A PC
+// with "block on my other PCs" on reads the others' and blocks distractions
+// while one of them is focusing. It doesn't track anything or start a session.
+
+/** A PC that hasn't written for this long is treated as not focusing (closed, offline). */
+const STALE_MS = 3 * 60_000;
+
+/** Tell your other PCs until when this one is in a focus block (null = it isn't). */
+export async function publishFocus(user: string, focusUntil: number | null) {
+  const device = await invoke<string>("sync_device_id");
+  await run(supabase.from("device_status").upsert({ user_id: user, device_id: device, focus_until: focusUntil }, { onConflict: "user_id,device_id" }));
+}
+
+/** Until when another of your PCs is in a focus block (null = none is). */
+export async function otherPcFocusUntil(): Promise<number | null> {
+  const device = await invoke<string>("sync_device_id");
+  const fresh = new Date(Date.now() - STALE_MS).toISOString();
+  const rows = (await run(
+    supabase.from("device_status").select("focus_until").neq("device_id", device).gt("focus_until", Date.now()).gte("synced_at", fresh),
+  )) as { focus_until: number }[];
+  return rows.length > 0 ? Math.max(...rows.map((r) => r.focus_until)) : null;
+}
+
 let running = false;
 
 /** One full sync. Skipped if one is already running. */

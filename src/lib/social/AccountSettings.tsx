@@ -1,6 +1,7 @@
 /** Focus Social: Settings → Account (who's signed in, sign out). */
 import { LogOut } from "lucide-react";
-import { Button, Section, useConfirm } from "../../components/ui";
+import { Button, Row, Rows, Section, Switch, useConfirm } from "../../components/ui";
+import { useSetting } from "../settings";
 import { useAccount } from "./account";
 import { auth } from "./api";
 import { lastSync } from "./deviceSync";
@@ -8,6 +9,7 @@ import { lastSync } from "./deviceSync";
 export default function AccountSettings() {
   const { session } = useAccount();
   const confirm = useConfirm();
+  const blockWithOthers = useSetting("block_with_other_pcs", false);
   if (!session) return null;
 
   const signOut = async () => {
@@ -27,7 +29,16 @@ export default function AccountSettings() {
       title="Account"
       description={`Signed in as ${session.user.email ?? "you"}. Sessions, tasks, rules and settings sync with your other PCs every minute; which apps and sites you used stays on each PC. ${status}`}
     >
-      <Button variant="ghost" icon={LogOut} onClick={signOut}>
+      <Rows>
+        <Row
+          label="Block on this PC while another one focuses"
+          hint="When a focus block runs on another PC signed in to this account, distraction apps and sites are blocked here too (within about 20 s). This PC tracks nothing and starts no session. Only for this PC."
+          error={blockWithOthers.error}
+        >
+          <Switch checked={blockWithOthers.value} onChange={blockWithOthers.save} label="Block on this PC while another one focuses" />
+        </Row>
+      </Rows>
+      <Button variant="ghost" icon={LogOut} onClick={signOut} className="mt-6">
         Sign out
       </Button>
     </Section>
