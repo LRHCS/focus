@@ -9,6 +9,8 @@
 // row by row from north to south, west to east) into src/assets/terrain/:
 //   <id>-near.bin  512×512 over `nearKm` around the summit (the mountain itself)
 //   <id>-far.bin   256×256 over `farKm` (the surrounding ranges and valleys)
+//   <id>-near.webp, <id>-far.webp  the ground's colours (src/lib/terrain-paint.ts),
+//                                  painted here so the app doesn't have to
 // plus src/lib/terrain-meta.json (sizes, heights, summit and start position).
 // It prints a check: the highest point found vs. the known summit height, and
 // the height at the start point vs. the known start height.
@@ -17,6 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { PMTiles } from "pmtiles";
 import sharp from "sharp";
+import { BIOMES, heightField, paint } from "../src/lib/terrain-paint.ts";
 
 const ARCHIVE = new PMTiles("https://download.mapterhorn.com/planet.pmtiles");
 const TILE = 512; // pixels per tile side
@@ -134,6 +137,14 @@ for (const m of MOUNTAINS) {
   let farMin = 1e9;
   far.data.forEach((h) => (farMin = Math.min(farMin, h)));
   meta[m.id] = { nearKm: m.nearKm, farKm: m.farKm, min: Math.min(min, farMin), max, summit: [top % 512, Math.floor(top / 512)], start: [si, sj] };
+
+  // The colours: detailed for the mountain, coarser for the land around it.
+  const seed = [...m.id].reduce((s, ch) => s + ch.charCodeAt(0), 0) % 50;
+  const wander = (max - Math.max(0, meta[m.id].min)) * 0.04; // how far colour zones wander (m)
+  for (const [which, data, n, km, size] of [["near", near.data, 512, m.nearKm, 2048], ["far", far.data, 256, m.farKm, 1024]]) {
+    const pixels = paint(BIOMES[m.id], heightField(data, n), n, (km * 1000) / n, size, seed, wander);
+    await sharp(pixels, { raw: { width: size, height: size, channels: 3 } }).webp({ quality: 82 }).toFile(join(OUT, `${m.id}-${which}.webp`));
+  }
   const startH = near.data[sj * 512 + si];
   console.log(
     `${m.id.padEnd(12)} z${near.z}/${far.z}  summit ${max} m (known ${m.height}, ${max - m.height >= 0 ? "+" : ""}${max - m.height})  start ${startH} m (known ${m.start})  lowest ${Math.min(min, farMin)} m`,
