@@ -314,8 +314,7 @@ export default function Mountain3D({ mountain, fraction }: { mountain: Mountain;
     sun.shadow.bias = -0.0005;
     scene.add(sun, new THREE.HemisphereLight(0xbcd5ef, 0x4a4438, 0.7));
 
-    // Route, the part already climbed, the climber (with a light beam so it's
-    // easy to find on a big mountain), and a flag on the summit.
+    // Route, the part already climbed, the climber, and a flag on the summit.
     const route = findRoute(height, mountain);
     // Altitude gained along the route (never going down), plus a little for
     // distance so flat stretches still move the climber.
@@ -335,20 +334,15 @@ export default function Mountain3D({ mountain, fraction }: { mountain: Mountain;
     const climberGeo = new THREE.SphereGeometry(1.3, 16, 16);
     const climberMat = new THREE.MeshBasicMaterial({ color: 0xff6a2b });
     const climber = new THREE.Mesh(climberGeo, climberMat);
-    const beamGeo = new THREE.CylinderGeometry(0.25, 0.25, 14, 8);
-    beamGeo.translate(0, 7, 0);
-    const beamMat = new THREE.MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0.45, depthWrite: false });
-    const beam = new THREE.Mesh(beamGeo, beamMat);
     const flagGeo = new THREE.ConeGeometry(0.7, 4, 6);
     const flagMat = new THREE.MeshStandardMaterial({ color: 0xe24b4a });
     const flag = new THREE.Mesh(flagGeo, flagMat);
     flag.position.copy(route[route.length - 1]).add(new THREE.Vector3(0, 2, 0));
-    scene.add(routeLine, climber, beam, flag);
+    scene.add(routeLine, climber, flag);
 
     setFraction.current = (f) => {
       const [point, n] = along(route, gained, f);
       climber.position.copy(point).add(new THREE.Vector3(0, 0.8, 0));
-      beam.position.copy(climber.position);
       if (done) {
         scene.remove(done);
         done.geometry.dispose();
@@ -391,7 +385,7 @@ export default function Mountain3D({ mountain, fraction }: { mountain: Mountain;
       cancelAnimationFrame(frame);
       observer.disconnect();
       done?.geometry.dispose();
-      for (const x of [geo, terrainMat, routeGeo, routeMat, doneMat, climberGeo, climberMat, beamGeo, beamMat, flagGeo, flagMat, sky]) x.dispose();
+      for (const x of [geo, terrainMat, routeGeo, routeMat, doneMat, climberGeo, climberMat, flagGeo, flagMat, sky]) x.dispose();
       renderer.dispose();
       el.removeChild(renderer.domElement);
     };
