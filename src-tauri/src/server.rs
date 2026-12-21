@@ -104,14 +104,19 @@ pub fn load_token(dir: &Path, conn: &Connection, store: &impl TokenStore) -> Res
     Ok(t)
 }
 
+/// A new token. Fails (keeping the old one) if Credential Manager refuses it:
+/// falling back to the file here would let the old token, still in Credential
+/// Manager, come back at the next start.
 pub fn regenerate_token(dir: &Path, store: &impl TokenStore) -> Result<String, String> {
     let t = new_token();
-    save_token(dir, store, &t)?;
+    store.set(&t).map_err(|e| format!("Couldn't save the new token in Credential Manager: {e}"))?;
+    let _ = std::fs::remove_file(dir.join(TOKEN_FILE));
     Ok(t)
 }
 
 /// Into Credential Manager (and the old file removed). If Credential Manager
-/// refuses, into the file instead, so the extension still stays paired.
+/// refuses, into the file instead, so the extension still stays paired. Only
+/// used when Credential Manager holds no token, so it can't hide a newer one.
 fn save_token(dir: &Path, store: &impl TokenStore, t: &str) -> Result<(), String> {
     match store.set(t) {
         Ok(()) => {
@@ -401,6 +406,8 @@ mod tests {
         let t = load_token(&dir, &mem_db(), &store).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join(TOKEN_FILE)).unwrap(), t);
         assert_eq!(load_token(&dir, &mem_db(), &store).unwrap(), t, "stays paired");
+        assert!(regenerate_token(&dir, &store).is_err(), "no new token it couldn't keep");
+        assert_eq!(load_token(&dir, &mem_db(), &store).unwrap(), t);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
