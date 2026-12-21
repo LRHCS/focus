@@ -14,11 +14,11 @@ Pomodoro study app for Windows 11 with activity tracking, soft blocking and sess
 3. Start **Focus** from the Start menu. In **Settings → System**, turn on **Start with Windows** so it's always running (quietly in the tray) and the extension stays connected.
 4. Set up the Chrome extension (next section).
 
-Your data lives in `%APPDATA%\ch.focus.app\` (database, daily backups, extension token). Uninstalling the app keeps it; delete that folder to remove everything.
+Your data lives in `%APPDATA%\ch.focus.app\` (database, daily backups). The extension token and the Notion secret are in Windows Credential Manager (`ch.focus.app`). Uninstalling the app keeps all of it; delete that folder (and those two credentials) to remove everything.
 
-**Using the app:** the tray icon (Focus dial) has **Start focus** (your default durations), **Open dashboard** and **Quit**. Closing the window only hides it. Export any day or range as CSV in **Settings → Data** (four files: sessions, phases, events, blocks; load with `pd.read_csv(..., encoding="utf-8-sig")`).
+**Using the app:** the tray icon (Focus dial) has **Start focus** (your default durations), **Open dashboard** and **Quit**. Closing the window only hides it. Export any day or range as CSV in **Settings → Data** (four files: sessions, phases, events, blocks; load with `pd.read_csv(..., encoding="utf-8-sig")`). Text that starts with `=`, `+`, `-` or `@` (a page title, say) gets a leading `'` so Excel shows it as text instead of running it as a formula.
 
-**Updates:** when a newer release is on [GitHub](https://github.com/LRHCS/focus/releases), the title bar shows **Update x.y.z**. Clicking it shows the release notes; **Install** downloads the installer, opens it and closes Focus. Your data stays. (Not during a session.) Releases need the MSI attached under its default name (`Focus_<v>_x64_en-US.msi`) and a tag `v<version>`; the repository must be public.
+**Updates:** when a newer release is on [GitHub](https://github.com/LRHCS/focus/releases), the title bar shows **Update x.y.z**. Clicking it shows the release notes; **Install** downloads the installer, opens it and closes Focus. Your data stays. (Not during a session.) The installer only runs if its SHA-256 matches the release's `SHA256SUMS.txt`. To publish: `npm.cmd run release` builds the MSI and writes `SHA256SUMS.txt` next to it (`src-tauri\target\release\bundle\msi\`); attach both to a release tagged `v<version>` (the MSI under its default name `Focus_<v>_x64_en-US.msi`). The repository must be public.
 
 ## Development
 

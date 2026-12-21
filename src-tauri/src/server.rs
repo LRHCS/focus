@@ -3,6 +3,7 @@
 //! - Listens on 127.0.0.1 only, so other computers can't reach it.
 //! - Every request needs `Authorization: Bearer <token>`; the token is random,
 //!   created on first run, and you paste it into the extension's options once.
+//!   It's kept in Windows Credential Manager, like the Notion secret.
 //! - Requests coming from web pages are refused (their `Origin` is http(s)://…),
 //!   and no CORS headers are sent, so a website can't talk to the app.
 //!
@@ -34,8 +35,8 @@ use std::path::Path;
 use tauri::{AppHandle, Manager};
 
 pub const PORT: u16 = 47821;
-const TOKEN_KEY: &str = "extension_token"; // old location (settings table)
-const TOKEN_FILE: &str = "extension-token.txt";
+const TOKEN_KEY: &str = "extension_token"; // oldest location (settings table)
+const TOKEN_FILE: &str = "extension-token.txt"; // old location; now only a fallback
 /// While the port is taken (e.g. the previous app instance is still shutting
 /// down after a restart), try again this often instead of giving up.
 const BIND_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
@@ -64,31 +65,64 @@ struct StateReply {
     paused: bool,
 }
 
-/// The token lives in its own small file next to the database
-/// (`extension-token.txt`), so it survives anything that happens to focus.db
-/// and the extension stays paired across restarts.
-pub fn load_token(dir: &Path, conn: &Connection) -> Result<String, String> {
-    let file = dir.join(TOKEN_FILE);
-    if let Ok(t) = std::fs::read_to_string(&file) {
-        let t = t.trim();
-        if is_token(t) {
-            return Ok(t.to_string());
-        }
+/// Where the token is kept. A trait so the tests can use memory instead of
+/// the real Credential Manager.
+pub trait TokenStore {
+    fn get(&self) -> Option<String>;
+    fn set(&self, token: &str) -> Result<(), String>;
+}
+
+/// Windows Credential Manager (same service name as the Notion secret).
+pub struct CredentialManager;
+
+impl TokenStore for CredentialManager {
+    fn get(&self) -> Option<String> {
+        keyring::Entry::new("ch.focus.app", "extension-token").ok()?.get_password().ok()
     }
-    // Older versions kept it in the settings table: move it over, so an already
-    // paired extension keeps working.
-    let t = match db::get_setting(conn, TOKEN_KEY) {
-        Ok(Some(serde_json::Value::String(t))) if is_token(&t) => t,
+    fn set(&self, token: &str) -> Result<(), String> {
+        let entry = keyring::Entry::new("ch.focus.app", "extension-token").map_err(|e| e.to_string())?;
+        entry.set_password(token).map_err(|e| e.to_string())
+    }
+}
+
+/// The token, kept outside focus.db so it survives anything that happens to the
+/// database and the extension stays paired across restarts. Tokens from older
+/// versions (the file `extension-token.txt`, or before that the settings table)
+/// move over, so an already paired extension keeps working.
+pub fn load_token(dir: &Path, conn: &Connection, store: &impl TokenStore) -> Result<String, String> {
+    if let Some(t) = store.get().filter(|t| is_token(t)) {
+        let _ = std::fs::remove_file(dir.join(TOKEN_FILE)); // leftover from before the move
+        return Ok(t);
+    }
+    let from_file = std::fs::read_to_string(dir.join(TOKEN_FILE)).ok().map(|t| t.trim().to_string());
+    let t = match (from_file, db::get_setting(conn, TOKEN_KEY)) {
+        (Some(t), _) if is_token(&t) => t,
+        (_, Ok(Some(serde_json::Value::String(t)))) if is_token(&t) => t,
         _ => new_token(),
     };
-    std::fs::write(&file, &t).map_err(|e| e.to_string())?;
+    save_token(dir, store, &t)?;
     Ok(t)
 }
 
-pub fn regenerate_token(dir: &Path) -> Result<String, String> {
+pub fn regenerate_token(dir: &Path, store: &impl TokenStore) -> Result<String, String> {
     let t = new_token();
-    std::fs::write(dir.join(TOKEN_FILE), &t).map_err(|e| e.to_string())?;
+    save_token(dir, store, &t)?;
     Ok(t)
+}
+
+/// Into Credential Manager (and the old file removed). If Credential Manager
+/// refuses, into the file instead, so the extension still stays paired.
+fn save_token(dir: &Path, store: &impl TokenStore, t: &str) -> Result<(), String> {
+    match store.set(t) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(dir.join(TOKEN_FILE));
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("extension token: Credential Manager refused ({e}); using {TOKEN_FILE}");
+            std::fs::write(dir.join(TOKEN_FILE), t).map_err(|e| e.to_string())
+        }
+    }
 }
 
 /// 16 random bytes as 32 hex characters.
@@ -294,34 +328,79 @@ mod tests {
         assert!(callback_page(true).contains("Signed in"));
     }
 
-    #[test]
-    fn token_is_created_once_survives_restarts_and_can_be_regenerated() {
-        let dir = std::env::temp_dir().join(format!("focus-token-test-{}", std::process::id()));
+    /// Credential Manager stand-in; `works: false` refuses every write.
+    struct Memory {
+        token: std::cell::RefCell<Option<String>>,
+        works: bool,
+    }
+    impl Memory {
+        fn new(works: bool) -> Self {
+            Memory { token: Default::default(), works }
+        }
+    }
+    impl TokenStore for Memory {
+        fn get(&self) -> Option<String> {
+            self.token.borrow().clone()
+        }
+        fn set(&self, t: &str) -> Result<(), String> {
+            if !self.works {
+                return Err("refused".into());
+            }
+            *self.token.borrow_mut() = Some(t.into());
+            Ok(())
+        }
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("focus-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn mem_db() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
         db::migrate(&mut conn).unwrap();
+        conn
+    }
 
-        let first = load_token(&dir, &conn).unwrap();
+    #[test]
+    fn token_is_created_once_survives_restarts_and_can_be_regenerated() {
+        let dir = temp_dir("token-test");
+        let store = Memory::new(true);
+        let first = load_token(&dir, &mem_db(), &store).unwrap();
         assert!(is_token(&first));
+        assert!(!dir.join(TOKEN_FILE).exists(), "not written to a plain file");
         // A brand-new database (e.g. reset) must not change the token.
-        let mut fresh = Connection::open_in_memory().unwrap();
-        db::migrate(&mut fresh).unwrap();
-        assert_eq!(load_token(&dir, &fresh).unwrap(), first);
-        assert_ne!(regenerate_token(&dir).unwrap(), first);
+        assert_eq!(load_token(&dir, &mem_db(), &store).unwrap(), first);
+        assert_ne!(regenerate_token(&dir, &store).unwrap(), first);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn token_moves_over_from_the_settings_table() {
-        let dir = std::env::temp_dir().join(format!("focus-token-move-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut conn = Connection::open_in_memory().unwrap();
-        db::migrate(&mut conn).unwrap();
+    fn old_tokens_move_into_the_credential_manager() {
         let old = "0123456789abcdef0123456789abcdef";
+        // From the file (1.2 – 1.3.0): moved, and the file is deleted.
+        let dir = temp_dir("token-file");
+        std::fs::write(dir.join(TOKEN_FILE), old).unwrap();
+        let store = Memory::new(true);
+        assert_eq!(load_token(&dir, &mem_db(), &store).unwrap(), old, "already paired extension keeps working");
+        assert_eq!(store.get().as_deref(), Some(old));
+        assert!(!dir.join(TOKEN_FILE).exists());
+        // From the settings table (older still).
+        let conn = mem_db();
         db::set_setting(&conn, TOKEN_KEY, &serde_json::json!(old)).unwrap();
-        assert_eq!(load_token(&dir, &conn).unwrap(), old, "already paired extension keeps working");
+        assert_eq!(load_token(&temp_dir("token-setting"), &conn, &Memory::new(true)).unwrap(), old);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn token_falls_back_to_the_file_if_credential_manager_refuses() {
+        let dir = temp_dir("token-fallback");
+        let store = Memory::new(false);
+        let t = load_token(&dir, &mem_db(), &store).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(TOKEN_FILE)).unwrap(), t);
+        assert_eq!(load_token(&dir, &mem_db(), &store).unwrap(), t, "stays paired");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

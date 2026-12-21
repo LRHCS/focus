@@ -14,8 +14,12 @@ use rusqlite::Connection;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// Quote a CSV field (RFC 4180): wrap in quotes if needed, double inner quotes.
+/// A text field for CSV. A value that starts like a formula (`=`, `+`, `-`,
+/// `@`, tab or CR) gets a leading apostrophe, so Excel / LibreOffice show it as
+/// text instead of running it: a web page can choose its own title, e.g.
+/// `=HYPERLINK(...)`. Then quoted per RFC 4180 if needed (inner quotes doubled).
 fn field(s: &str) -> String {
+    let s = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() };
     if s.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -132,6 +136,16 @@ mod tests {
         assert_eq!(field("a, b"), "\"a, b\"");
         assert_eq!(field("say \"hi\""), "\"say \"\"hi\"\"\"");
         assert_eq!(field("two\nlines"), "\"two\nlines\"");
+    }
+
+    #[test]
+    fn formula_like_text_stays_text_in_spreadsheets() {
+        assert_eq!(field("=1+1"), "'=1+1");
+        assert_eq!(field("+cmd|' /C calc'!A0"), "'+cmd|' /C calc'!A0");
+        assert_eq!(field("-2"), "'-2");
+        assert_eq!(field("@SUM(A1)"), "'@SUM(A1)");
+        assert_eq!(field("=HYPERLINK(\"x\",\"y\")"), "\"'=HYPERLINK(\"\"x\"\",\"\"y\"\")\"");
+        assert_eq!(field("a = b"), "a = b", "only at the start");
     }
 
     #[test]

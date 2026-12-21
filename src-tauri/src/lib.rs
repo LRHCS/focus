@@ -974,7 +974,7 @@ fn get_extension_info(state: State<AppState>) -> Result<ExtensionInfo, String> {
 /// New token; the extension must be given the new one.
 #[tauri::command]
 fn regenerate_extension_token(state: State<AppState>) -> Result<(), String> {
-    *state.token.lock().unwrap() = server::regenerate_token(&state.data_dir)?;
+    *state.token.lock().unwrap() = server::regenerate_token(&state.data_dir, &server::CredentialManager)?;
     *state.browser.lock().unwrap() = None;
     Ok(())
 }
@@ -1031,8 +1031,8 @@ async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
     if app.state::<AppState>().offered_update.lock().unwrap().as_deref() != Some(version.as_str()) {
         return Err("That's not the update GitHub offered.".into());
     }
-    let path = update::download(&version).await?;
-    update::run_installer(&path)?;
+    let (path, hash) = update::download(&version).await?;
+    update::run_installer(&path, &hash)?;
     app.exit(0);
     Ok(())
 }
@@ -1216,7 +1216,7 @@ pub fn run() {
             // Keeps old events in line with the rules (e.g. events recorded before
             // rules existed). Cheap: one UPDATE per distinct app/site.
             db::reclassify_events(&mut conn, &rules)?;
-            let token = server::load_token(&dir, &conn)?;
+            let token = server::load_token(&dir, &conn, &server::CredentialManager)?;
             let hotkey = db::get_setting(&conn, "hotkey")?
                 .and_then(|v| v.as_str().map(String::from))
                 .unwrap_or_else(|| DEFAULT_HOTKEY.into());
