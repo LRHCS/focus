@@ -15,6 +15,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { Mountain } from "../lib/mountains";
+import { useAccent } from "../lib/theme";
 import META from "../lib/terrain-meta.json";
 import { clamp01, heightField, smoothstep } from "../lib/terrain-paint";
 
@@ -157,7 +158,7 @@ function skyDome(radius: number) {
 }
 
 /** Build the scene for one mountain; returns how to move the climber, render and clean up. */
-function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearTex: THREE.Texture, farTex: THREE.Texture) {
+function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearTex: THREE.Texture, farTex: THREE.Texture, accent: string) {
   const meta = (META as unknown as Record<string, Meta>)[mountain.id]; // written by scripts/terrain.mjs
   const nearH = heightField(near, NEAR), farH = heightField(far, FAR);
   const nearM = (meta.nearKm * 1000) / NEAR, farM = (meta.farKm * 1000) / FAR; // metres per map pixel
@@ -227,12 +228,13 @@ function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearT
     gained.push(gained[n - 1] + up + 0.02 * route[n].distanceTo(route[n - 1]));
   }
   const routeGeo = new THREE.BufferGeometry().setFromPoints(route);
-  const routeMat = new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: size * 0.008, gapSize: size * 0.006, transparent: true, opacity: 0.75 });
+  // The route still to climb, the part walked and the climber: all in the user's accent colour.
+  const routeMat = new THREE.LineDashedMaterial({ color: accent, dashSize: size * 0.008, gapSize: size * 0.006, transparent: true, opacity: 0.8 });
   const routeLine = new THREE.Line(routeGeo, routeMat);
   routeLine.computeLineDistances();
-  const doneMat = new THREE.MeshBasicMaterial({ color: 0xef9f27 });
+  const doneMat = new THREE.MeshBasicMaterial({ color: accent });
   const climberGeo = new THREE.SphereGeometry(size * 0.006, 16, 16);
-  const climberMat = new THREE.MeshBasicMaterial({ color: 0xff6a2b });
+  const climberMat = new THREE.MeshBasicMaterial({ color: accent });
   const climber = new THREE.Mesh(climberGeo, climberMat);
   const flagGeo = new THREE.ConeGeometry(size * 0.003, size * 0.016, 6);
   const flagMat = new THREE.MeshStandardMaterial({ color: 0xe24b4a });
@@ -255,6 +257,31 @@ function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearT
       done = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(walked), walked.length * 2, size * 0.0013, 6), doneMat);
       scene.add(done);
     }
+  };
+
+  const setAccent = (hex: string) => {
+    for (const m of [routeMat, doneMat, climberMat]) m.color.set(hex);
+  };
+
+  /**
+   * The route's altitude profile: [share of the distance (0–1), metres,
+   * progress (0–1)]. Progress is the measure that places the climber (see
+   * `along`), so the point where it reaches `fraction` is where they are.
+   */
+  const lengths = [0];
+  for (let n = 1; n < route.length; n++) lengths.push(lengths[n - 1] + route[n].distanceTo(route[n - 1]));
+  const total = gained[gained.length - 1], length = lengths[lengths.length - 1];
+  const profile = route.map(
+    (p, n) => [lengths[n] / length, ((p.y - lift) / EXAGGERATE) * UNIT + Math.max(0, meta.min), gained[n] / total] as [number, number, number],
+  );
+
+  /**
+   * Which side of the mountain the climber is on (radians around the summit):
+   * the camera looks from there. On the summit itself, the side they came up.
+   */
+  const side = () => {
+    const c = climber.position, s0 = route[0];
+    return Math.hypot(c.x, c.z) > size * 0.03 ? Math.atan2(c.z, c.x) : Math.atan2(s0.z, s0.x);
   };
 
   /** Camera for the whole mountain or, `follow`, close behind the climber. Angle in radians. */
@@ -283,19 +310,28 @@ function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearT
     done?.geometry.dispose();
     for (const x of disposables) x.dispose();
   };
-  return { scene, setFraction, place, far: camFar, dispose };
+  return { scene, setFraction, setAccent, side, profile, place, far: camFar, dispose };
 }
 
 /**
- * `follow`: the camera stays close to the climber and slowly circles it (the
- * mini timer window); otherwise it circles the whole mountain.
+ * The camera looks at the mountain from the side the climber is on and
+ * glides along when they move. `follow`: close behind the climber (the mini
+ * timer window). `onProfile` gets the route's altitude profile once built.
  */
-export default function Mountain3D({ mountain, fraction, follow = false }: { mountain: Mountain; fraction: number; follow?: boolean }) {
+export default function Mountain3D(props: {
+  mountain: Mountain;
+  fraction: number;
+  follow?: boolean;
+  onProfile?: (profile: [number, number, number][]) => void;
+}) {
+  const { mountain, fraction, follow = false } = props;
+  const accent = useAccent();
   const box = useRef<HTMLDivElement>(null);
-  // Set once the scene is built, so a new fraction only moves the climber.
+  // Set once the scene is built, so a new fraction or colour only changes those.
   const setFraction = useRef<(f: number) => void>(() => {});
-  const fractionNow = useRef(fraction);
-  fractionNow.current = fraction;
+  const setAccent = useRef<(hex: string) => void>(() => {});
+  const now = useRef({ fraction, accent, onProfile: props.onProfile });
+  now.current = { fraction, accent, onProfile: props.onProfile };
 
   useEffect(() => {
     const el = box.current!;
@@ -310,7 +346,8 @@ export default function Mountain3D({ mountain, fraction, follow = false }: { mou
         return;
       }
       const t0 = performance.now();
-      const built = buildScene(mountain, near, far, nearTex, farTex);
+      const built = buildScene(mountain, near, far, nearTex, farTex, now.current.accent);
+      now.current.onProfile?.(built.profile);
       if (import.meta.env.DEV) console.log(`${mountain.id}: scene built in ${Math.round(performance.now() - t0)} ms`);
       const camera = new THREE.PerspectiveCamera(40, 1, 0.5, built.far);
       const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -319,8 +356,17 @@ export default function Mountain3D({ mountain, fraction, follow = false }: { mou
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       el.appendChild(renderer.domElement);
 
-      setFraction.current = built.setFraction;
-      built.setFraction(fractionNow.current);
+      // Draw only when something changed: easier on the battery.
+      let dirty = true;
+      setFraction.current = (f) => {
+        built.setFraction(f);
+        dirty = true;
+      };
+      setAccent.current = (hex) => {
+        built.setAccent(hex);
+        dirty = true;
+      };
+      built.setFraction(now.current.fraction);
 
       const resize = () => {
         const w = el.clientWidth, h = el.clientHeight;
@@ -328,18 +374,26 @@ export default function Mountain3D({ mountain, fraction, follow = false }: { mou
         renderer.setSize(w, h);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        dirty = true;
       };
       const observer = new ResizeObserver(resize);
       observer.observe(el);
       resize();
 
-      // Slowly circle, ~30 frames a second (easier on the battery).
-      let frame = 0, angle = 0.75, last = 0;
+      // Glide to the climber's side (at most ~30 frames a second).
+      let frame = 0, angle = built.side(), last = 0;
       const loop = (t: number) => {
         frame = requestAnimationFrame(loop);
         if (t - last < 33) return;
         last = t;
-        angle += follow ? 0.002 : 0.0012;
+        const target = built.side();
+        const turn = Math.atan2(Math.sin(target - angle), Math.cos(target - angle)); // shortest way round
+        if (Math.abs(turn) > 1e-4) {
+          angle += turn * 0.06;
+          dirty = true;
+        }
+        if (!dirty) return;
+        dirty = false;
         built.place(camera, angle, follow);
         renderer.render(built.scene, camera);
       };
@@ -357,6 +411,7 @@ export default function Mountain3D({ mountain, fraction, follow = false }: { mou
     return () => {
       stopped = true;
       setFraction.current = () => {};
+      setAccent.current = () => {};
       cleanup();
     };
     // A new scene only for a new mountain; progress goes through setFraction.
@@ -364,6 +419,7 @@ export default function Mountain3D({ mountain, fraction, follow = false }: { mou
   }, [mountain.id]);
 
   useEffect(() => setFraction.current(fraction), [fraction]);
+  useEffect(() => setAccent.current(accent), [accent]);
 
   return <div ref={box} className="h-full w-full" />;
 }

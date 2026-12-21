@@ -117,13 +117,16 @@ body {
 }
 
 /* Faint measurement grid behind the content, fading out towards the bottom. */
-.lab-grid {
-  background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 24px 24px;
-  background-position: -1px -1px;
-  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 40%, transparent 100%);
+/* Faint contour lines behind the pages, like a hiking map. The lines take the
+   text colour, so they suit light and dark; they fade out towards the bottom. */
+.contours {
+  background: var(--fg);
+  opacity: 0.06;
+  mask-image: url("./assets/contours.svg"), radial-gradient(ellipse 95% 80% at 50% 0%, #000 45%, transparent 100%);
+  mask-size: cover, 100% 100%;
+  mask-position: center, center;
+  mask-repeat: no-repeat;
+  mask-composite: intersect;
 }
 
 /* Diagonal hatching for "idle" (identity without relying on colour). */

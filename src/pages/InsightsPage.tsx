@@ -78,7 +78,7 @@ export default function InsightsPage({ onStart }: { onStart: () => void }) {
             already in each session report.
           </p>
           <Button variant="primary" icon={Play} onClick={onStart} className="mt-5">
-            Start a session
+            Start an expedition
           </Button>
         </Panel>
       ) : (

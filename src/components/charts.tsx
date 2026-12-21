@@ -203,7 +203,7 @@ export function Timeline({ phases, events }: { phases: PhaseRow[]; events: Event
         {(["focus", "break"] as const).map((k) => (
           <span key={k} className="flex items-center gap-1.5">
             <span className="h-1.5 w-3 rounded-full" style={{ background: phaseColor[k], opacity: k === "focus" ? 1 : 0.55 }} />
-            {k === "focus" ? "Focus" : "Break"}
+            {k === "focus" ? "Focus" : "Rest"}
           </span>
         ))}
         {CATEGORIES.map((c) => (

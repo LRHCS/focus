@@ -43,7 +43,7 @@ export default function TodayPage({ onOpenReport, onStart }: { onOpenReport: (id
           <p className="mt-2 text-muted">Nothing studied on this day{day === today ? " yet" : ""}.</p>
           {day === today && (
             <Button variant="primary" icon={Play} onClick={onStart} className="mt-5">
-              Start a session
+              Start an expedition
             </Button>
           )}
         </Panel>
@@ -59,8 +59,8 @@ export default function TodayPage({ onOpenReport, onStart }: { onOpenReport: (id
 
       <Panel className="mt-4">
         <div className="grid grid-cols-4 divide-x divide-line">
-          <Readout label="Focus time" value={min(s.focusMs)} unit="min" sub={`${s.sessions} session${s.sessions === 1 ? "" : "s"}`} />
-          <Readout label="Pomodoros" value={s.focusBlocksCompleted} sub="completed focus blocks" />
+          <Readout label="Focus time" value={min(s.focusMs)} unit="min" sub={`${s.sessions} expedition${s.sessions === 1 ? "" : "s"}`} />
+          <Readout label="Stages" value={s.focusBlocksCompleted} sub="completed focus stages" />
           <Readout label="Distractions / h" value={s.distractionsPerHour.toFixed(1)} sub={`${s.distractionVisits} visits`} />
           <Readout label="Longest stretch" value={Math.round(s.longestLearningMs / 60_000)} unit="min" sub="uninterrupted Learning" />
         </div>
@@ -92,7 +92,7 @@ export default function TodayPage({ onOpenReport, onStart }: { onOpenReport: (id
           <Offenders items={s.worstOffenders} />
         </Section>
 
-        <Section title={`Sessions · ${s.sessions}`}>
+        <Section title={`Expeditions · ${s.sessions}`}>
           <SessionList items={s.perSession} onOpen={onOpenReport} />
         </Section>
       </div>

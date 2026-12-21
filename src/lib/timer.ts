@@ -26,7 +26,7 @@ export const PHASE_COLOR: Record<PhaseKind, string> = {
   break: "var(--ph-break)",
   waiting: "var(--ph-waiting)",
 };
-export const PHASE_LABEL: Record<PhaseKind, string> = { focus: "Focus", break: "Break", waiting: "Break over" };
+export const PHASE_LABEL: Record<PhaseKind, string> = { focus: "Focus", break: "Rest at camp", waiting: "Rest over" };
 
 /** Colour of the current state (paused overrides the phase). */
 export const stateColor = (s: NonNullable<TimerState>) => (s.paused ? "var(--ph-paused)" : PHASE_COLOR[s.kind]);

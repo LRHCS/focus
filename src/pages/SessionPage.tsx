@@ -1,7 +1,7 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pause, Play, SkipForward, Square } from "lucide-react";
 import { Dial } from "../components/Dial";
-import { Expedition, glass } from "../components/Expedition";
+import { Expedition, glass, glassText } from "../components/Expedition";
 import { Button, Field, Kbd, Panel, Readout, Segmented, TextInput, useConfirm } from "../components/ui";
 import { getSetting } from "../lib/settings";
 import { QueueEditor, SessionTasksPanel, TaskAdder, TaskPicker, useNotionConfig } from "../components/Tasks";
@@ -28,16 +28,18 @@ function Layout({ state, timer, children }: { state: TimerState; timer: ReactNod
           <TimerDisc>{timer}</TimerDisc>
         </Expedition>
       </div>
-      <aside className="flex w-[340px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-panel px-6 py-6">{children}</aside>
+      <aside className="relative isolate flex w-[340px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-panel px-6 py-6">
+        <div className="contours pointer-events-none absolute inset-0 -z-10" />
+        {children}
+      </aside>
     </div>
   );
 }
 
 /** The dial on frosted glass, with light text in both themes (it sits on the 3D scene). */
 function TimerDisc({ children }: { children: ReactNode }) {
-  const light = { "--fg": "#e6edf7", "--muted": "#aab6c8", "--faint": "#7d8ba0", "--line": "rgba(255,255,255,0.14)", "--line-strong": "rgba(255,255,255,0.3)" } as CSSProperties;
   return (
-    <div className={`rounded-full p-2 ${glass}`} style={light}>
+    <div className={`rounded-full p-2 ${glass}`} style={glassText}>
       {children}
     </div>
   );
@@ -55,7 +57,7 @@ function ColumnHeader({ section, title }: { section: string; title: string }) {
 
 function greeting(): string {
   const h = new Date().getHours();
-  return h < 5 ? "Late night session?" : h < 12 ? "Good morning." : h < 18 ? "Good afternoon." : "Good evening.";
+  return h < 5 ? "Late night climb?" : h < 12 ? "Good morning." : h < 18 ? "Good afternoon." : "Good evening.";
 }
 
 function StartSession() {
@@ -106,7 +108,7 @@ function StartSession() {
         </Dial>
       }
     >
-      <ColumnHeader section="Session" title={greeting()} />
+      <ColumnHeader section="Expedition" title={greeting()} />
       <Field label="Preset">
         <Segmented
           options={PRESETS.map((p) => ({ value: p, label: p.replace("/", " / ") }))}
@@ -122,7 +124,7 @@ function StartSession() {
         <Field label="Focus">
           <MinutesInput value={focusMin} max={180} onChange={setFocusMin} />
         </Field>
-        <Field label="Break">
+        <Field label="Rest at camp">
           <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
         </Field>
       </div>
@@ -133,7 +135,7 @@ function StartSession() {
           {cfg && <TaskPicker cfg={cfg} exclude={queue.map((t) => t.page_id)} onPick={(t) => setQueue([...queue, t])} />}
         </div>
       </Field>
-      <Field label="Label" hint="Optional. Names the session in the timer and the report; defaults to the first task.">
+      <Field label="Label" hint="Optional. Names the expedition in the timer and the report; defaults to the first task.">
         <TextInput value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && start()} placeholder="Analysis II – sheet 7" />
       </Field>
       <div className="mt-auto pt-2">
@@ -177,9 +179,9 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
 
   const end = async () => {
     const ok = await confirm({
-      title: "End this session?",
-      message: "The timer stops and the report opens. An ended session can't be resumed.",
-      confirmLabel: "End session",
+      title: "End this expedition?",
+      message: "The timer stops and the report opens. An ended expedition can't be resumed.",
+      confirmLabel: "End expedition",
       danger: false,
     });
     if (ok) timer.end();
@@ -211,14 +213,14 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
             {state.kind === "waiting" && <span className="text-[24px] text-muted">+</span>}
             {formatClock(displaySeconds(state, now))}
           </span>
-          <span className="mt-2 font-mono text-[11px] text-muted">block {String(block).padStart(2, "0")}</span>
+          <span className="mt-2 font-mono text-[11px] text-muted">stage {String(block).padStart(2, "0")}</span>
         </Dial>
       }
     >
-      <ColumnHeader section="Session · live" title={state.task_label ?? "Untitled session"} />
+      <ColumnHeader section="Expedition · live" title={state.task_label ?? "Untitled expedition"} />
       <Panel>
         <div className="grid grid-cols-2 divide-x divide-line">
-          <Readout label="Blocks done" value={state.focus_blocks_done} />
+          <Readout label="Stages done" value={state.focus_blocks_done} />
           <Readout label="Rhythm" value={`${state.focus_min}/${state.break_min}`} unit="min" />
         </div>
       </Panel>
@@ -235,7 +237,7 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
           )}
           {state.kind === "break" && (
             <Button size="lg" icon={SkipForward} onClick={timer.startFocus}>
-              Skip break
+              Skip rest
             </Button>
           )}
         </div>
@@ -245,7 +247,7 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
       </div>
       <SessionTasksPanel />
       <Button variant="ghost" icon={Square} onClick={end} className="mt-auto self-start">
-        End session
+        End expedition
       </Button>
     </Layout>
   );

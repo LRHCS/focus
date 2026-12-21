@@ -2,7 +2,7 @@
 // filling the page. `children` (the timer) float over the sky; how far up you
 // are sits over the foot of the mountain; the picker opens on top.
 
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Check, Mountain as MountainIcon } from "lucide-react";
 import { Button } from "./ui";
@@ -23,6 +23,15 @@ function liveFocusMs(s: TimerState, now: number): number {
 
 /** Over the 3D scene: frosted dark glass, readable on sky, rock and snow. */
 export const glass = "bg-[rgba(11,15,23,0.62)] text-[#e6edf7] backdrop-blur-md ring-1 ring-white/10";
+/** On glass, the app's text and line colours turn light in both themes. */
+export const glassText = {
+  "--fg": "#e6edf7",
+  "--muted": "#aab6c8",
+  "--faint": "#7d8ba0",
+  "--line": "rgba(255,255,255,0.14)",
+  "--line-strong": "rgba(255,255,255,0.3)",
+  "--hover": "rgba(255,255,255,0.08)",
+} as CSSProperties;
 
 /**
  * The current climb and how far up it is: focus time since the climb started,
@@ -72,6 +81,7 @@ export function useClimb(state: TimerState) {
 export function Expedition({ state, children }: { state: TimerState; children?: ReactNode }) {
   const { climb, mountain: m, stats, focusMs, update } = useClimb(state);
   const [picking, setPicking] = useState(false);
+  const [profile, setProfile] = useState<{ id: string; points: [number, number, number][] } | null>(null);
 
   if (climb === undefined) return <div className="h-full w-full bg-[#a9c6e2]" />;
   const summits = climb?.summits ?? [];
@@ -91,7 +101,7 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#a9c6e2]">
       <Suspense fallback={null}>
-        <Mountain3D mountain={m ?? MOUNTAINS[3]} fraction={stats?.fraction ?? 0} />
+        <Mountain3D mountain={m ?? MOUNTAINS[3]} fraction={stats?.fraction ?? 0} onProfile={(points) => setProfile({ id: (m ?? MOUNTAINS[3]).id, points })} />
       </Suspense>
 
       {m && stats && (
@@ -105,13 +115,16 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
             <div className="mt-2 font-mono text-[15px] tabular-nums">
               {stats.altitude.toLocaleString()} m <span className="opacity-55">/ {m.height.toLocaleString()} m</span>
             </div>
+            <SummitBadges summits={summits} className="mt-3" />
           </div>
 
           <div className={`absolute inset-x-6 bottom-6 flex items-center gap-5 rounded-xl px-5 py-3.5 ${glass}`}>
             <div className="min-w-0 flex-1">
-              <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
-                <div className="h-full rounded-full bg-[var(--ph-focus)] transition-[width] duration-1000" style={{ width: `${stats.fraction * 100}%` }} />
-              </div>
+              {profile?.id === m.id ? (
+                <ElevationProfile points={profile.points} fraction={stats.fraction} />
+              ) : (
+                <div className="h-7" />
+              )}
               <div className="mt-2 truncate font-mono text-[12px] tabular-nums text-[#aab6c8]">
                 {stats.done
                   ? "Summit reached"
@@ -145,6 +158,56 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
           />
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Progress as the route's elevation profile: the climbed part filled in the
+ * accent colour, the rest faint, a dot where the climber is.
+ */
+export function ElevationProfile({ points, fraction }: { points: [number, number, number][]; fraction: number }) {
+  // Where the climber is along the distance: the first point whose progress reaches `fraction`.
+  const k = Math.max(0, points.findIndex((p) => p[2] >= fraction));
+  const at = points[k];
+  const reached = at[0];
+  const lo = Math.min(...points.map((p) => p[1])), hi = Math.max(...points.map((p) => p[1]));
+  const y = (h: number) => 26 - ((h - lo) / Math.max(1, hi - lo)) * 24; // 28 px tall, 2 px headroom
+  const line = points.map(([x, h]) => `${(x * 1000).toFixed(1)},${y(h).toFixed(1)}`).join(" L");
+  const area = `M0,28 L${line} L1000,28 Z`;
+  return (
+    <div className="relative h-7">
+      <svg viewBox="0 0 1000 28" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
+        <defs>
+          <clipPath id="climbed">
+            <rect x="0" y="0" width={reached * 1000} height="28" />
+          </clipPath>
+        </defs>
+        <path d={area} fill="rgba(255,255,255,0.12)" />
+        <path d={area} fill="var(--accent)" opacity="0.85" clipPath="url(#climbed)" />
+      </svg>
+      <span
+        className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent ring-2 ring-white/80"
+        style={{ left: `${reached * 100}%`, top: `${(y(at[1]) / 28) * 100}%` }}
+      />
+    </div>
+  );
+}
+
+/** Summits reached, one badge per mountain (with how many times). */
+export function SummitBadges({ summits, className = "" }: { summits: Climb["summits"]; className?: string }) {
+  if (!summits.length) return null;
+  const counts = new Map<string, number>();
+  for (const s of summits) counts.set(s.mountain, (counts.get(s.mountain) ?? 0) + 1);
+  return (
+    <div className={`flex flex-wrap gap-1.5 ${className}`}>
+      {[...counts].map(([id, n]) => (
+        <span key={id} className="flex items-center gap-1 rounded-full bg-white/70 px-2 py-0.5 text-[11px] font-medium text-[#13233a] ring-1 ring-black/5" title={`Summit reached ${n}×`}>
+          <MountainIcon size={11} />
+          {mountainById(id).name}
+          {n > 1 && <span className="opacity-60">×{n}</span>}
+        </span>
+      ))}
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { getSession } from "./lib/session";
 import { getSetting, useScoreSettings, useSetting } from "./lib/settings";
 import { useAccent } from "./lib/theme";
 import { MiniTask } from "./components/Tasks";
-import { MiniClimb } from "./components/Expedition";
+import { glass, glassText, MiniClimb } from "./components/Expedition";
 import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, useTimerState } from "./lib/timer";
 
 /** How long the measured block score stays on screen after a focus block ends. */
@@ -55,14 +55,22 @@ export default function MiniApp() {
   const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
 
   return (
-    <div data-tauri-drag-region className="flex h-screen select-none flex-col bg-page">
-      {/* The climb, up close (part of the drag handle). */}
+    <div data-tauri-drag-region className={`relative flex h-screen select-none flex-col overflow-hidden ${showClimb ? "" : "bg-page"}`}>
+      {/* The climb fills the window (part of the drag handle); the timer floats on
+          frosted glass over its foot, like on the homepage. */}
       {showClimb && (
-        <div data-tauri-drag-region className="h-[140px] shrink-0">
-          <MiniClimb state={state} />
-        </div>
+        <>
+          <div className="absolute inset-0">
+            <MiniClimb state={state} />
+          </div>
+          <div data-tauri-drag-region className="flex-1" />
+        </>
       )}
-    <div data-tauri-drag-region className="relative flex flex-1 flex-col px-4 pb-3 pt-3.5">
+    <div
+      data-tauri-drag-region
+      className={`relative flex flex-col overflow-hidden px-4 pb-3 pt-3.5 ${showClimb ? `m-2 mt-0 h-[150px] rounded-lg ${glass}` : "flex-1"}`}
+      style={showClimb ? glassText : undefined}
+    >
       {/* Progress as a row of segments, like a level meter. */}
       <div className="absolute inset-x-0 top-0 flex h-[3px] gap-px">
         {Array.from({ length: 24 }, (_, i) => (
@@ -97,7 +105,7 @@ export default function MiniApp() {
       {result ? (
         <button onClick={() => setResult(null)} className="flex flex-1 items-center justify-center gap-4" title="Measured from your activity. Click to hide.">
           <div className="text-left">
-            <div className="label">Block {String(result.n).padStart(2, "0")} · measured</div>
+            <div className="label">Stage {String(result.n).padStart(2, "0")} · measured</div>
             <div className="mt-1 font-mono text-[38px] font-medium leading-none tabular-nums">
               {result.score.score ?? "—"}
               <span className="ml-1 text-[13px] text-muted">/100</span>

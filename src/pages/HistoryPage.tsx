@@ -6,6 +6,8 @@ import { addDays, bundles, dailySeries, dayKey, dayRange, summarize, type DayPoi
 import { useScoreSettings } from "../lib/settings";
 import { getRange } from "../lib/session";
 import { SessionList } from "./TodayPage";
+import { SummitBadges, useClimb } from "../components/Expedition";
+import { altitudeClimbed, MOUNTAINS } from "../lib/mountains";
 
 const RANGES = [
   { value: "7", label: "7 days" },
@@ -47,10 +49,12 @@ export default function HistoryPage({ onOpenReport, onStart }: { onOpenReport: (
         <div className="grid grid-cols-4 divide-x divide-line">
           <Readout label="Focus time" value={(s.focusMs / 3_600_000).toFixed(1)} unit="h" sub={`${Math.round(s.focusMs / 60_000 / Number(days))} min per day`} />
           <Readout label="Avg. score" value={s.score ?? "—"} sub="weighted by focus time" />
-          <Readout label="Pomodoros" value={s.focusBlocksCompleted} sub={`${s.sessions} sessions`} />
+          <Readout label="Stages" value={s.focusBlocksCompleted} sub={`${s.sessions} expeditions`} />
           <Readout label="Days studied" value={`${studied}/${days}`} />
         </div>
       </Panel>
+
+      <ExpeditionsPanel />
 
       <div className="mt-12">
         <Section title="Focus time · minutes per day">
@@ -59,15 +63,15 @@ export default function HistoryPage({ onOpenReport, onStart }: { onOpenReport: (
         <Section title="Focus score · per day">
           <ScoreLine data={series} />
         </Section>
-        <Section title="Pomodoros · completed focus blocks per day">
+        <Section title="Stages · completed focus stages per day">
           <DayBars data={series} dataKey="focusBlocks" unit="" />
         </Section>
-        <Section title={`Sessions · ${s.sessions}`}>
+        <Section title={`Expeditions · ${s.sessions}`}>
           {s.sessions === 0 ? (
             <div className="flex items-center gap-4">
-              <p className="text-[13px] text-muted">No sessions in this period.</p>
+              <p className="text-[13px] text-muted">No expeditions in this period.</p>
               <Button variant="primary" icon={Play} onClick={onStart}>
-                Start a session
+                Start an expedition
               </Button>
             </div>
           ) : (
@@ -76,6 +80,28 @@ export default function HistoryPage({ onOpenReport, onStart }: { onOpenReport: (
         </Section>
       </div>
     </>
+  );
+}
+
+/** All-time expedition numbers: altitude climbed, summits, the current climb. */
+function ExpeditionsPanel() {
+  const { climb, mountain, stats, focusMs } = useClimb(null);
+  if (!climb || !mountain || !stats) return null;
+  const metres = altitudeClimbed(climb, focusMs);
+  const everests = metres / MOUNTAINS[MOUNTAINS.length - 1].height;
+  return (
+    <div className="mt-12">
+      <Section title="Expeditions · all time">
+        <Panel>
+          <div className="grid grid-cols-3 divide-x divide-line">
+            <Readout label="Altitude climbed" value={metres.toLocaleString()} unit="m" sub={everests >= 0.1 ? `${everests.toFixed(1)} × Everest` : "of focus, in metres"} />
+            <Readout label="Summits" value={climb.summits.length} sub={climb.summits.length ? undefined : "none yet"} />
+            <Readout label="Climbing" value={`${Math.floor(stats.fraction * 100)} %`} sub={`${mountain.name} · ${stats.altitude.toLocaleString()} m`} />
+          </div>
+        </Panel>
+        <SummitBadges summits={climb.summits} className="mt-4" />
+      </Section>
+    </div>
   );
 }
 

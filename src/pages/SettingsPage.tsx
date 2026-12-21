@@ -48,9 +48,9 @@ export default function SettingsPage() {
 
             <Section title="Timer">
               <Rows>
-                <NumberRow settingKey="default_focus_min" label="Default focus length" hint="Pre-filled when you start a session." fallback={25} min={1} max={180} unit="min" />
-                <NumberRow settingKey="default_break_min" label="Default break length" fallback={5} min={1} max={60} unit="min" />
-                <BoolRow settingKey="sound" fallback label="Sound at phase changes" hint="A short chime when a focus block or break ends." />
+                <NumberRow settingKey="default_focus_min" label="Default focus length" hint="Pre-filled when you start an expedition." fallback={25} min={1} max={180} unit="min" />
+                <NumberRow settingKey="default_break_min" label="Default rest length" fallback={5} min={1} max={60} unit="min" />
+                <BoolRow settingKey="sound" fallback label="Sound at phase changes" hint="A short chime when a focus stage or a rest ends." />
                 <HotkeyRow />
               </Rows>
             </Section>
@@ -623,7 +623,7 @@ function NotionSettings() {
   const save = () =>
     run(async () => {
       await saved.save(draft);
-      setStatus("Saved. Tasks show up when you start a session.");
+      setStatus("Saved. Tasks show up when you start an expedition.");
     });
 
   if (connected === null) return null;

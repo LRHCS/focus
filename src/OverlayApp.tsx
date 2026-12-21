@@ -64,7 +64,7 @@ export default function OverlayApp() {
 
   return (
     <div className="flex h-screen items-center justify-center bg-[rgba(5,8,14,0.86)]">
-      <div className="lab-grid pointer-events-none absolute inset-0 opacity-60" />
+      <div className="contours pointer-events-none absolute inset-0 opacity-60" />
       <div className="rise relative w-[520px]">
         <div className="flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-danger">
           <ShieldAlert size={14} />

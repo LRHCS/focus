@@ -48,8 +48,8 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
       </Button>
       <PageHeader
         index="01"
-        section="Session · report"
-        title={session.task_label ?? "Session report"}
+        section="Expedition · report"
+        title={session.task_label ?? "Expedition report"}
         description={
           <span className="font-mono text-[13px]">
             {date} · {time(session.started_at)} → {session.ended_at ? time(session.ended_at) : "…"}
@@ -60,7 +60,7 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
 
       {insights.length > 0 && (
         <div className="mb-10">
-          <Section title={`Insights · ${insights.length}`} description="What the data says about this session — strongest first.">
+          <Section title={`Insights · ${insights.length}`} description="What the data says about this expedition — strongest first.">
             <InsightGrid items={insights} initial={4} expanded={allInsights} onToggle={() => setAllInsights(!allInsights)} />
           </Section>
         </div>
@@ -71,14 +71,14 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
       <Panel className="mt-4">
         <div className="grid grid-cols-4 divide-x divide-line">
           <Readout label="Focus time" value={min(phases.focusMs)} unit="min" sub={`${min(phases.breakMs)} min breaks`} />
-          <Readout label="Focus blocks" value={phases.focusBlocksCompleted} sub={`${phases.focusBlocksStarted} started`} />
+          <Readout label="Stages" value={phases.focusBlocksCompleted} sub={`${phases.focusBlocksStarted} started`} />
           <Readout label="Longest stretch" value={min(score.longestLearningMs)} unit="min" sub="uninterrupted Learning" />
           <Readout label="Distractions / h" value={score.distractionsPerHour.toFixed(1)} sub={`${score.distractionVisits} visits`} />
         </div>
       </Panel>
 
       <div className="mt-12">
-        <Section title="Focus blocks · measured score each" description="Every block scored on its own from what you actually did — no self-rating.">
+        <Section title="Stages · measured score each" description="Every stage scored on its own from what you actually did — no self-rating.">
           <BlockList items={blockScores(detail, config)} />
         </Section>
 
@@ -158,7 +158,7 @@ export default function SessionReport({ id, onClose }: { id: number; onClose: ()
 
 function BlockList({ items }: { items: ReturnType<typeof blockScores> }) {
   const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  if (items.length === 0) return <p className="text-[13px] text-muted">No focus blocks.</p>;
+  if (items.length === 0) return <p className="text-[13px] text-muted">No stages.</p>;
   return (
     <ul className="divide-y divide-line border-y border-line">
       {items.map(({ phase, score }, i) => (

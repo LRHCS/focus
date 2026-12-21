@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { climbStats, focusSince, hoursMinutes, mountainById, MOUNTAINS } from "./mountains";
+import { altitudeClimbed, climbStats, focusSince, hoursMinutes, mountainById, MOUNTAINS } from "./mountains";
 import type { PhaseRow } from "./session";
 
 const phase = (kind: PhaseRow["kind"], started_at: number, minutes: number): PhaseRow =>
@@ -32,5 +32,19 @@ describe("mountains", () => {
   it("formats remaining time", () => {
     expect(hoursMinutes(45 * 60_000)).toBe("45 min");
     expect(hoursMinutes(125 * 60_000 + 59_000)).toBe("2 h 05 min");
+  });
+  it("adds up the altitude of summits, saved climbs and the current one", () => {
+    const fuji = mountainById("fuji"), k2 = mountainById("k2"), table = mountainById("table");
+    const climb = {
+      mountain: "k2",
+      since: 0,
+      summits: [{ mountain: "fuji", at: 1 }],
+      // Half of Table Mountain saved; K2's own saved time is part of currentMs, not counted twice.
+      progress: { table: (table.hours * 3_600_000) / 2, k2: 999 },
+    };
+    const k2Half = (k2.hours * 3_600_000) / 2;
+    const expected = fuji.height - fuji.start + Math.round((table.height - table.start) / 2) + Math.round((k2.height - k2.start) / 2);
+    expect(altitudeClimbed(climb, k2Half)).toBeCloseTo(expected, -1);
+    expect(altitudeClimbed({ mountain: "k2", since: 0, summits: [] }, 0)).toBe(0);
   });
 });

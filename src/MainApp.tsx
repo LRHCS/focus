@@ -20,7 +20,7 @@ import SocialProvider from "./lib/social/SocialProvider";
 
 type Page = "session" | "today" | "history" | "insights" | "rules" | "settings";
 const PAGES: { id: Page; label: string; icon: LucideIcon }[] = [
-  { id: "session", label: "Session", icon: Timer },
+  { id: "session", label: "Expedition", icon: Timer },
   { id: "today", label: "Today", icon: CalendarDays },
   { id: "history", label: "History", icon: BarChart3 },
   { id: "insights", label: "Insights", icon: Lightbulb },
@@ -122,7 +122,7 @@ export default function MainApp() {
         onToggle={() => setCollapsed(!collapsed)}
       />
       <div className="relative flex min-w-0 flex-1 flex-col">
-        <div className="lab-grid pointer-events-none absolute inset-0" />
+        <div className="contours pointer-events-none absolute inset-0" />
         <TitleBar />
         {/* `key` remounts the scroll area on navigation, so every page starts at the top. */}
         <main key={`${page}-${reportId}`} className="relative flex-1 overflow-y-auto">

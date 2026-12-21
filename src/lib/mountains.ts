@@ -63,6 +63,21 @@ export function climbStats(m: Mountain, focusMs: number) {
   };
 }
 
+/**
+ * Metres climbed in all expeditions: every summit reached (from the start to
+ * the top), progress saved on mountains you switched away from, and the
+ * current climb (`currentMs` of focus on `climb.mountain`, saved part included).
+ */
+export function altitudeClimbed(climb: Climb, currentMs: number): number {
+  const gain = (id: string, ms: number) => {
+    const m = mountainById(id);
+    return climbStats(m, ms).altitude - m.start;
+  };
+  let metres = climb.summits.reduce((sum, s) => sum + mountainById(s.mountain).height - mountainById(s.mountain).start, 0);
+  for (const [id, ms] of Object.entries(climb.progress ?? {})) if (id !== climb.mountain) metres += gain(id, ms);
+  return metres + gain(climb.mountain, currentMs);
+}
+
 /** Focus time of finished focus phases that started at or after `since`. */
 export function focusSince(phases: PhaseRow[], since: number): number {
   return phases.filter((p) => p.kind === "focus" && p.started_at >= since).reduce((sum, p) => sum + activeMs(p), 0);

@@ -1,10 +1,20 @@
 // Dev-only page (not part of the app build): look at each mountain's 3D view.
-// Open /dev/mountains.html?m=everest&f=0.5 (add &follow for the mini window's close-up) with the Vite dev server (npm run dev).
+// Open /dev/mountains.html?m=everest&f=0.5 (add &follow for the mini window's close-up, &accent=%23ff7a59 for another accent) with the Vite dev server (npm run dev).
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/index.css";
 import Mountain3D from "../src/components/Mountain3D";
 import { mountainById, MOUNTAINS } from "../src/lib/mountains";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+
+// Stand in for the app's backend: settings are unset (default accent), unless ?accent=hex.
+mockWindows("main");
+mockIPC((cmd, args) => {
+  const key = (args as { key?: string } | undefined)?.key;
+  if (cmd === "get_setting" && key === "accent_color") return new URLSearchParams(location.search).get("accent");
+  if (cmd === "plugin:event|listen") return 1;
+  return null;
+}, { shouldMockEvents: true });
 
 function Preview() {
   const q = new URLSearchParams(location.search);

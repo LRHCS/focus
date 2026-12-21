@@ -225,8 +225,8 @@ fn toggle_mini(app: &AppHandle) {
 
 fn notify_transition(app: &AppHandle, t: &Transition, break_min: i64) {
     let (title, body) = match t {
-        Transition::FocusDone => ("Focus block done".to_string(), format!("Take a {break_min}-minute break.")),
-        Transition::BreakDone => ("Break over".to_string(), "Click Start focus when you're ready.".to_string()),
+        Transition::FocusDone => ("Stage done".to_string(), format!("Rest at camp for {break_min} minutes.")),
+        Transition::BreakDone => ("Rest over".to_string(), "Click Start focus to climb on.".to_string()),
     };
     let _ = app.notification().builder().title(title).body(body).show();
     let _ = app.emit("phase-changed", ()); // the mini window plays the sound
@@ -627,7 +627,7 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
 #[tauri::command]
 async fn start_session(app: AppHandle, focus_min: i64, break_min: i64, task_label: Option<String>) -> Result<(), String> {
     if !(1..=180).contains(&focus_min) || !(1..=60).contains(&break_min) {
-        return Err("Focus must be 1–180 min and break 1–60 min.".into());
+        return Err("Focus must be 1–180 min and rest 1–60 min.".into());
     }
     let label = task_label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
     with_timer(&app, |t, conn, now| t.start(conn, now, focus_min, break_min, label))?;
@@ -1071,7 +1071,7 @@ async fn check_update(app: AppHandle) -> Result<Option<update::Release>, String>
 #[tauri::command]
 async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
     if app.state::<AppState>().timer.lock().unwrap().snapshot(now_ms()).is_some() {
-        return Err("End your session first; installing closes Focus.".into());
+        return Err("End your expedition first; installing closes Focus.".into());
     }
     // Only the version GitHub just offered (check_update), never any other.
     if app.state::<AppState>().offered_update.lock().unwrap().as_deref() != Some(version.as_str()) {
