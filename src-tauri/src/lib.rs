@@ -42,7 +42,13 @@ const TRACK_EVERY: Duration = Duration::from_secs(2);
 const BROWSER_FRESH_MS: i64 = 75_000;
 
 const MINI_W: f64 = 280.0;
-const MINI_H: f64 = 160.0;
+const MINI_H: f64 = 160.0; // just the timer
+const MINI_H_CLIMB: f64 = 300.0; // the climb (140) on top, the timer below
+
+/// The mini window's height: with the climb unless it's turned off ("mini_climb").
+fn mini_height(show_climb: bool) -> f64 {
+    if show_climb { MINI_H_CLIMB } else { MINI_H }
+}
 
 /// Shared app state. Tauri keeps one instance and hands it to commands.
 /// `Mutex` makes sure only one thread uses each part at a time.
@@ -155,9 +161,15 @@ fn open_mini(app: &AppHandle) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("mini") {
         return w.show();
     }
+    let show_climb = {
+        let state = app.state::<AppState>();
+        let conn = state.db.lock().unwrap();
+        db::get_setting(&conn, "mini_climb").ok().flatten().and_then(|v| v.as_bool()).unwrap_or(true)
+    };
+    let mini_h = mini_height(show_climb);
     let mut builder = WebviewWindowBuilder::new(app, "mini", WebviewUrl::App("index.html".into()))
         .title("Focus timer")
-        .inner_size(MINI_W, MINI_H)
+        .inner_size(MINI_W, mini_h)
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
@@ -170,14 +182,27 @@ fn open_mini(app: &AppHandle) -> tauri::Result<()> {
         let area = m.work_area();
         let scale = m.scale_factor();
         let x = (area.position.x as f64 + area.size.width as f64) / scale - MINI_W - 16.0;
-        let y = (area.position.y as f64 + area.size.height as f64) / scale - MINI_H - 16.0;
+        let y = (area.position.y as f64 + area.size.height as f64) / scale - mini_h - 16.0;
         builder = builder.position(x, y);
     }
     let mini = builder.build()?;
     if let Ok(hwnd) = mini.hwnd() {
         win::remove_border(hwnd.0 as isize);
     }
+    keep_on_screen(&mini);
     Ok(())
+}
+
+/// A position saved when the window was shorter can put its bottom off the
+/// screen: move it up just enough.
+fn keep_on_screen(w: &tauri::WebviewWindow) {
+    let (Ok(Some(m)), Ok(pos), Ok(size)) = (w.current_monitor(), w.outer_position(), w.outer_size()) else { return };
+    let area = m.work_area();
+    let bottom = area.position.y + area.size.height as i32;
+    if pos.y + size.height as i32 > bottom {
+        let y = (bottom - size.height as i32).max(area.position.y);
+        let _ = w.set_position(tauri::PhysicalPosition::new(pos.x, y));
+    }
 }
 
 fn close_mini(app: &AppHandle) {
@@ -665,7 +690,7 @@ fn end_session_now(app: &AppHandle) -> Result<(), String> {
 fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), String> {
     let int_in = |lo: i64, hi: i64| value.is_none_or(|v| v.as_i64().is_some_and(|n| (lo..=hi).contains(&n)));
     let valid = match key {
-        "store_titles" | "sound" | "block_with_other_pcs" => value.is_none_or(|v| v.is_boolean()),
+        "store_titles" | "sound" | "block_with_other_pcs" | "mini_climb" => value.is_none_or(|v| v.is_boolean()),
         "idle_minutes" => int_in(1, 30),
         "default_focus_min" => int_in(1, 180),
         "default_break_min" => int_in(1, 60),
@@ -688,13 +713,17 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
     if valid { Ok(()) } else { Err(format!("invalid value for setting {key}")) }
 }
 
-/// `{ mountain, since, summits: [{ mountain, at }] }`, small.
+/// `{ mountain, since, summits: [{ mountain, at }], progress?: { id: ms } }`, small.
 fn valid_climb(v: &serde_json::Value) -> bool {
     let id_ok = |v: &serde_json::Value| v.get("mountain").and_then(|m| m.as_str()).is_some_and(|s| !s.is_empty() && s.len() <= 40);
     let time_ok = |v: &serde_json::Value, key: &str| v.get(key).and_then(|t| t.as_i64()).is_some_and(|t| t >= 0);
     id_ok(v)
         && time_ok(v, "since")
         && v.get("summits").and_then(|s| s.as_array()).is_some_and(|list| list.len() <= 1_000 && list.iter().all(|s| id_ok(s) && time_ok(s, "at")))
+        // Optional: saved focus ms per mountain id.
+        && v.get("progress").is_none_or(|p| {
+            p.as_object().is_some_and(|o| o.len() <= 100 && o.iter().all(|(k, ms)| k.len() <= 40 && ms.as_f64().is_some_and(|x| x >= 0.0)))
+        })
 }
 
 /// The focus-score constants (src/lib/score.ts `ScoreConfig`), within sane ranges.
@@ -745,6 +774,12 @@ fn set_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<
     }
     if key == "theme" {
         apply_theme(&app, value.as_str());
+    }
+    if key == "mini_climb" {
+        if let Some(mini) = app.get_webview_window("mini") {
+            let _ = mini.set_size(tauri::LogicalSize::new(MINI_W, mini_height(value.as_bool().unwrap_or(true))));
+            keep_on_screen(&mini);
+        }
     }
     db::set_setting(&conn, &key, &value).map_err(to_err)
 }
@@ -1444,6 +1479,9 @@ mod tests {
         assert!(check_setting("climb", Some(&json!({ "mountain": "fuji", "since": -1, "summits": [] }))).is_err());
         assert!(check_setting("climb", Some(&json!({ "mountain": "fuji", "since": 1, "summits": [{ "at": 1 }] }))).is_err());
         assert!(check_setting("climb", Some(&json!("fuji"))).is_err());
+        let with_progress = json!({ "mountain": "k2", "since": 5, "summits": [], "progress": { "fuji": 3_600_000.0, "k2": 0 } });
+        assert!(check_setting("climb", Some(&with_progress)).is_ok());
+        assert!(check_setting("climb", Some(&json!({ "mountain": "k2", "since": 5, "summits": [], "progress": { "fuji": -1 } }))).is_err());
     }
 
     #[test]

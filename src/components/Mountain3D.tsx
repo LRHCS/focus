@@ -15,7 +15,7 @@ import * as THREE from "three";
 import type { Mountain } from "../lib/mountains";
 
 const HALF = 1000; // the terrain reaches this far from the summit, past the fog
-const SEGMENTS = 320;
+const SEGMENTS = 420;
 const WARP = 1.8; // > 1 packs the grid's points near the mountain, where detail matters
 const EVEREST = 8849;
 const MAX_PEAK = 100; // Everest's height in scene units
@@ -53,13 +53,13 @@ const LOOKS: Record<string, Look> = {
   table: { shape: "table", palette: "sandstone", snow: 2, range: 0.2, peaks: [[-1.15, 0.45, 0.62], [0.95, 0.5, 0.92]] }, // Lion's Head, Devil's Peak
   olympus: { shape: "massif", palette: "limestone", snow: 0.86, range: 0.35, peaks: [[-0.45, 0.3, 0.93], [0.4, 0.35, 0.9], [0.2, -0.5, 0.75]] },
   fuji: { shape: "cone", palette: "volcanic", snow: 0.8, range: 0.12, crater: 0.06 },
-  matterhorn: { shape: "pyramid", palette: "alpine", snow: 0.52, range: 0.45, steep: 1.9 },
-  montblanc: { shape: "dome", palette: "alpine", snow: 0.4, range: 0.5, peaks: [[0.5, 0.3, 0.82], [-0.45, 0.45, 0.78], [0.1, -0.6, 0.7]] },
+  matterhorn: { shape: "pyramid", palette: "alpine", snow: 0.45, range: 0.45, steep: 1.9 },
+  montblanc: { shape: "dome", palette: "alpine", snow: 0.3, range: 0.5, peaks: [[0.5, 0.3, 0.82], [-0.45, 0.45, 0.78], [0.1, -0.6, 0.7]] },
   kilimanjaro: { shape: "cone", palette: "savanna", snow: 0.92, range: 0.08, crater: 0.16, flat: true, peaks: [[0.8, 0.3, 0.8]] }, // Mawenzi
-  aconcagua: { shape: "massif", palette: "arid", snow: 0.72, range: 0.45, peaks: [[0.5, -0.2, 0.86], [-0.45, 0.35, 0.72]] },
-  denali: { shape: "dome", palette: "arctic", snow: 0.16, range: 0.4, peaks: [[0.5, 0.3, 0.86], [-0.35, -0.5, 0.7]] },
-  k2: { shape: "pyramid", palette: "himalaya", snow: 0.36, range: 0.55, steep: 2.1, peaks: [[-0.9, 0.6, 0.85]] }, // Broad Peak behind
-  everest: { shape: "massif", palette: "himalaya", snow: 0.42, range: 0.55, peaks: [[0.45, -0.25, 0.97], [0.1, 0.5, 0.88]] }, // Lhotse, Nuptse
+  aconcagua: { shape: "massif", palette: "arid", snow: 0.6, range: 0.45, peaks: [[0.5, -0.2, 0.86], [-0.45, 0.35, 0.72]] },
+  denali: { shape: "dome", palette: "arctic", snow: 0.1, range: 0.4, peaks: [[0.5, 0.3, 0.86], [-0.35, -0.5, 0.7]] },
+  k2: { shape: "pyramid", palette: "himalaya", snow: 0.2, range: 0.55, steep: 2.1, peaks: [[-0.9, 0.6, 0.85]] }, // Broad Peak behind
+  everest: { shape: "massif", palette: "himalaya", snow: 0.18, range: 0.55, peaks: [[0.45, -0.25, 0.97], [0.1, 0.5, 0.88]] }, // Lhotse, Nuptse
 };
 
 // --- noise -------------------------------------------------------------------
@@ -251,7 +251,11 @@ function skyTexture() {
   return tex;
 }
 
-export default function Mountain3D({ mountain, fraction }: { mountain: Mountain; fraction: number }) {
+/**
+ * `follow`: the camera stays close to the climber and slowly circles it (the
+ * mini timer window); otherwise it circles the whole mountain.
+ */
+export default function Mountain3D({ mountain, fraction, follow = false }: { mountain: Mountain; fraction: number; follow?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   // Set by the scene below, so a new fraction only moves the climber.
   const setFraction = useRef<(f: number) => void>(() => {});
@@ -286,6 +290,7 @@ export default function Mountain3D({ mountain, fraction }: { mountain: Mountain;
     geo.computeVertexNormals();
     const normals = geo.attributes.normal;
     const [low, mid, rock, cliff, snow] = [palette.low, palette.mid, palette.rock, palette.cliff, palette.snow].map((h) => new THREE.Color(h));
+    const ice = new THREE.Color(0xc9d9e8);
     const colors = new Float32Array(pos.count * 3);
     const c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
@@ -295,7 +300,8 @@ export default function Mountain3D({ mountain, fraction }: { mountain: Mountain;
       c.lerp(cliff, smoothstep(0.85, 0.6, up) * 0.75); // steep: bare dark rock
       // Snow stays on flatter ground above the snow line, a little lower in gullies.
       const s = smoothstep(look.snow - 0.04, look.snow + 0.04, t + n * 0.12) * smoothstep(0.6, 0.82, up);
-      c.lerp(snow, s);
+      // Flat snow lower down is glacier: a little blue-grey.
+      c.lerp(snow, s).lerp(ice, s * smoothstep(0.9, 0.99, up) * smoothstep(look.snow + 0.35, look.snow, t) * 0.5);
       c.toArray(colors, i * 3);
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -374,9 +380,15 @@ export default function Mountain3D({ mountain, fraction }: { mountain: Mountain;
       frame = requestAnimationFrame(loop);
       if (t - last < 33) return;
       last = t;
-      angle += 0.0012;
-      camera.position.set(Math.cos(angle) * 300, 120, Math.sin(angle) * 300);
-      camera.lookAt(0, 38, 0);
+      angle += follow ? 0.002 : 0.0012;
+      if (follow) {
+        const c = climber.position;
+        camera.position.set(c.x + Math.cos(angle) * 85, c.y + 38, c.z + Math.sin(angle) * 85);
+        camera.lookAt(c.x, c.y + 4, c.z);
+      } else {
+        camera.position.set(Math.cos(angle) * 300, 120, Math.sin(angle) * 300);
+        camera.lookAt(0, 38, 0);
+      }
       renderer.render(scene, camera);
     };
     frame = requestAnimationFrame(loop);

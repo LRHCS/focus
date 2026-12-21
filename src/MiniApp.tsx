@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Pause, Play, SkipForward, Square } from "lucide-react";
+import { Mountain, Pause, Play, SkipForward, Square } from "lucide-react";
 import { beep } from "./lib/beep";
 import { blockScores, type ScoreBreakdown } from "./lib/score";
 import { getSession } from "./lib/session";
-import { getSetting, useScoreSettings } from "./lib/settings";
+import { getSetting, useScoreSettings, useSetting } from "./lib/settings";
 import { useAccent } from "./lib/theme";
 import { MiniTask } from "./components/Tasks";
+import { MiniClimb } from "./components/Expedition";
 import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, useTimerState } from "./lib/timer";
 
 /** How long the measured block score stays on screen after a focus block ends. */
@@ -17,6 +18,8 @@ export default function MiniApp() {
   useAccent();
   const state = useTimerState();
   const now = useNow();
+  // Show the climb above the timer? The window resizes to match (set_setting in Rust).
+  const { value: showClimb, save: setShowClimb } = useSetting("mini_climb", true);
 
   useEffect(() => {
     const unlisten = listen("phase-changed", async () => {
@@ -52,7 +55,14 @@ export default function MiniApp() {
   const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
 
   return (
-    <div data-tauri-drag-region className="relative flex h-screen select-none flex-col bg-page px-4 pb-3 pt-3.5">
+    <div data-tauri-drag-region className="flex h-screen select-none flex-col bg-page">
+      {/* The climb, up close (part of the drag handle). */}
+      {showClimb && (
+        <div data-tauri-drag-region className="h-[140px] shrink-0">
+          <MiniClimb state={state} />
+        </div>
+      )}
+    <div data-tauri-drag-region className="relative flex flex-1 flex-col px-4 pb-3 pt-3.5">
       {/* Progress as a row of segments, like a level meter. */}
       <div className="absolute inset-x-0 top-0 flex h-[3px] gap-px">
         {Array.from({ length: 24 }, (_, i) => (
@@ -73,6 +83,14 @@ export default function MiniApp() {
             {state.task_label}
           </span>
         )}
+        <button
+          onClick={() => setShowClimb(!showClimb)}
+          className={`${state.task_label ? "" : "ml-auto "}shrink-0 rounded-[3px] p-0.5 hover:bg-hover ${showClimb ? "text-fg" : "text-faint"}`}
+          title={showClimb ? "Hide the climb" : "Show the climb"}
+          aria-label={showClimb ? "Hide the climb" : "Show the climb"}
+        >
+          <Mountain size={13} />
+        </button>
       </div>
       <MiniTask />
 
@@ -124,6 +142,7 @@ export default function MiniApp() {
           End
         </MiniButton>
       </div>
+    </div>
     </div>
   );
 }

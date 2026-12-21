@@ -1,5 +1,5 @@
 // Dev-only page (not part of the app build): look at each mountain's 3D view.
-// Open /dev/mountains.html?m=everest&f=0.5 with the Vite dev server (npm run dev).
+// Open /dev/mountains.html?m=everest&f=0.5 (add &follow for the mini window's close-up) with the Vite dev server (npm run dev).
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/index.css";
@@ -22,7 +22,7 @@ function Preview() {
         <span>{Math.round(f * 100)} %</span>
       </div>
       <div style={{ flex: 1, minHeight: 0 }}>
-        <Mountain3D mountain={mountainById(id)} fraction={f} />
+        <Mountain3D mountain={mountainById(id)} fraction={f} follow={q.has("follow")} />
       </div>
     </div>
   );

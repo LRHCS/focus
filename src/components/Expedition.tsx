@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Check, Mountain as MountainIcon } from "lucide-react";
-import { Button, useConfirm } from "./ui";
+import { Button } from "./ui";
 import { getSetting } from "../lib/settings";
 import { getRange, getSession } from "../lib/session";
 import { climbStats, focusSince, hoursMinutes, mountainById, MOUNTAINS, type Climb, type Mountain } from "../lib/mountains";
@@ -24,12 +24,15 @@ function liveFocusMs(s: TimerState, now: number): number {
 /** Over the 3D scene: frosted dark glass, readable on sky, rock and snow. */
 export const glass = "bg-[rgba(11,15,23,0.62)] text-[#e6edf7] backdrop-blur-md ring-1 ring-white/10";
 
-export function Expedition({ state, children }: { state: TimerState; children?: ReactNode }) {
+/**
+ * The current climb and how far up it is: focus time since the climb started,
+ * from finished sessions, the running session's finished phases, and the
+ * running focus phase. Used by the homepage and the mini timer window.
+ */
+export function useClimb(state: TimerState) {
   const [climb, setClimb] = useState<Climb | null | undefined>(undefined); // undefined = loading
   const [banked, setBanked] = useState(0); // finished focus time since the climb started
-  const [picking, setPicking] = useState(false);
   const now = useNow(1000);
-  const confirm = useConfirm();
 
   useEffect(() => {
     getSetting<Climb>("climb").then((c) => setClimb(c ?? null));
@@ -52,28 +55,35 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
     })();
   }, [climb, sessionId, phaseId]);
 
-  if (climb === undefined) return <div className="h-full w-full bg-[#a9c6e2]" />;
-
   const m = climb ? mountainById(climb.mountain) : null;
   const liveMs = state && climb && state.phase_started_at >= climb.since ? liveFocusMs(state, now) : 0;
-  const stats = m ? climbStats(m, banked + liveMs) : null;
-  const summits = climb?.summits ?? [];
-
-  const choose = async (next: Mountain) => {
-    if (m && stats && !stats.done && stats.fraction > 0) {
-      const ok = await confirm({
-        title: `Switch to ${next.name}?`,
-        message: `You're ${Math.round(stats.fraction * 100)} % up ${m.name}. That progress is lost.`,
-        confirmLabel: "Switch",
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    const reached = m && stats?.done ? [...summits, { mountain: m.id, at: Date.now() }] : summits;
-    const c = { mountain: next.id, since: Date.now(), summits: reached };
+  const saved = (m && climb?.progress?.[m.id]) || 0; // from earlier stints on this mountain
+  const focusMs = saved + banked + liveMs;
+  const stats = m ? climbStats(m, focusMs) : null;
+  /** Save a new climb state (a switch or a new expedition). */
+  const update = async (c: Climb) => {
     await invoke("set_setting", { key: "climb", value: c });
     setClimb(c);
     setBanked(0);
+  };
+  return { climb, mountain: m, stats, focusMs, update };
+}
+
+export function Expedition({ state, children }: { state: TimerState; children?: ReactNode }) {
+  const { climb, mountain: m, stats, focusMs, update } = useClimb(state);
+  const [picking, setPicking] = useState(false);
+
+  if (climb === undefined) return <div className="h-full w-full bg-[#a9c6e2]" />;
+  const summits = climb?.summits ?? [];
+
+  // Progress per mountain: the current one's so far (0 after its summit, so
+  // the next time starts at the bottom again); others as saved.
+  const progress = { ...(climb?.progress ?? {}), ...(m && stats ? { [m.id]: stats.done ? 0 : focusMs } : {}) };
+
+  /** Switch mountains; the one you leave keeps its progress. */
+  const choose = async (next: Mountain) => {
+    const reached = m && stats?.done ? [...summits, { mountain: m.id, at: Date.now() }] : summits;
+    await update({ mountain: next.id, since: Date.now(), summits: reached, progress });
     setPicking(false);
   };
 
@@ -105,7 +115,7 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
               <div className="mt-2 truncate font-mono text-[12px] tabular-nums text-[#aab6c8]">
                 {stats.done
                   ? "Summit reached"
-                  : `${hoursMinutes(banked + liveMs)} of ${m.hours} h · ${hoursMinutes(stats.remainingMs)} to the summit · from ${m.startName}`}
+                  : `${hoursMinutes(focusMs)} of ${m.hours} h · ${hoursMinutes(stats.remainingMs)} to the summit · from ${m.startName}`}
               </div>
             </div>
             <button
@@ -129,6 +139,7 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
             title={!m ? "Choose your first expedition" : stats?.done ? `Summit of ${m.name} reached. Where next?` : "Choose an expedition"}
             current={m && !stats?.done ? m.id : null}
             summits={summits}
+            progress={progress}
             onPick={choose}
             onCancel={m ? () => setPicking(false) : undefined}
           />
@@ -138,10 +149,31 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
   );
 }
 
+/** The mini timer window's view: the climber up close, with the altitude. */
+export function MiniClimb({ state }: { state: TimerState }) {
+  const { mountain: m, stats } = useClimb(state);
+  if (!m || !stats) return null;
+  return (
+    // pointer-events-none: the scene is part of the window's drag handle.
+    <div className="pointer-events-none relative h-full w-full bg-[#a9c6e2]">
+      <Suspense fallback={null}>
+        <Mountain3D mountain={m} fraction={stats.fraction} follow />
+      </Suspense>
+      <div className="absolute left-3 top-2.5 text-[#13233a]">
+        <div className="text-[13px] font-semibold leading-tight">{m.name}</div>
+        <div className="font-mono text-[11px] tabular-nums">
+          {stats.altitude.toLocaleString()} m <span className="opacity-55">/ {m.height.toLocaleString()} m</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Picker(props: {
   title: string;
   current: string | null;
   summits: Climb["summits"];
+  progress: Record<string, number>;
   onPick: (m: Mountain) => void;
   onCancel?: () => void;
 }) {
@@ -152,7 +184,9 @@ function Picker(props: {
         <div>
           <div className="label">Expedition</div>
           <div className="mt-1 text-[17px] font-medium">{props.title}</div>
-          <p className="mt-1 text-[13px] text-muted">One hour of focus is one hour of real climbing on the mountain's usual route.</p>
+          <p className="mt-1 text-[13px] text-muted">
+            One hour of focus is one hour of real climbing on the mountain's usual route. Switching keeps your progress on each mountain.
+          </p>
         </div>
         {props.onCancel && (
           <Button variant="ghost" onClick={props.onCancel}>
@@ -174,6 +208,11 @@ function Picker(props: {
                   {m.country} · {m.height.toLocaleString()} m · {m.route}
                 </span>
               </span>
+              {(props.progress[m.id] ?? 0) > 0 && (
+                <span className="font-mono text-[11px] tabular-nums text-accent" title="How far up you are">
+                  {Math.floor(climbStats(m, props.progress[m.id]).fraction * 100)} %
+                </span>
+              )}
               {count(m.id) > 0 && (
                 <span className="flex items-center gap-1 font-mono text-[11px] text-muted" title="Times you reached the summit">
                   <Check size={12} /> {count(m.id)}

@@ -42,7 +42,14 @@ export const MOUNTAINS: Mountain[] = [
 export const mountainById = (id: string) => MOUNTAINS.find((m) => m.id === id) ?? MOUNTAINS[0];
 
 /** The `climb` setting: the current mountain, since when, and earlier summits. */
-export type Climb = { mountain: string; since: number; summits: { mountain: string; at: number }[] };
+export type Climb = {
+  mountain: string;
+  /** When climbing this mountain was (re)started; focus time after it counts. */
+  since: number;
+  summits: { mountain: string; at: number }[];
+  /** Focus ms saved per mountain when switching away, so a climb can be resumed. */
+  progress?: Record<string, number>;
+};
 
 /** How far `focusMs` of focus time gets you on `m`. */
 export function climbStats(m: Mountain, focusMs: number) {
