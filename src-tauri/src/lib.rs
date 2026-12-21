@@ -681,9 +681,20 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
         "notion_config" => value.is_none_or(|v| {
             v.is_null() || (v.is_object() && v.get("dataSourceId").and_then(|x| x.as_str()).is_some_and(|s| s.len() <= 64) && v.to_string().len() <= 4_000)
         }),
+        // The mountain being climbed (src/lib/mountains.ts Climb).
+        "climb" => value.is_none_or(valid_climb),
         _ => return Err(format!("unknown setting: {key}")),
     };
     if valid { Ok(()) } else { Err(format!("invalid value for setting {key}")) }
+}
+
+/// `{ mountain, since, summits: [{ mountain, at }] }`, small.
+fn valid_climb(v: &serde_json::Value) -> bool {
+    let id_ok = |v: &serde_json::Value| v.get("mountain").and_then(|m| m.as_str()).is_some_and(|s| !s.is_empty() && s.len() <= 40);
+    let time_ok = |v: &serde_json::Value, key: &str| v.get(key).and_then(|t| t.as_i64()).is_some_and(|t| t >= 0);
+    id_ok(v)
+        && time_ok(v, "since")
+        && v.get("summits").and_then(|s| s.as_array()).is_some_and(|list| list.len() <= 1_000 && list.iter().all(|s| id_ok(s) && time_ok(s, "at")))
 }
 
 /// The focus-score constants (src/lib/score.ts `ScoreConfig`), within sane ranges.
@@ -1423,6 +1434,16 @@ mod tests {
         assert!(check_icon_size(32, 600, 32 * 600 * 4).is_err(), "too tall");
         // Would wrap to 0 in u32 arithmetic (65536 * 16384 * 4 = 2^32).
         assert!(check_icon_size(65_536, 16_384, 0).is_err());
+    }
+
+    #[test]
+    fn climb_setting_is_checked() {
+        let ok = json!({ "mountain": "matterhorn", "since": 1_700_000_000_000i64, "summits": [{ "mountain": "fuji", "at": 1i64 }] });
+        assert!(check_setting("climb", Some(&ok)).is_ok());
+        assert!(check_setting("climb", Some(&json!({ "mountain": "", "since": 1, "summits": [] }))).is_err());
+        assert!(check_setting("climb", Some(&json!({ "mountain": "fuji", "since": -1, "summits": [] }))).is_err());
+        assert!(check_setting("climb", Some(&json!({ "mountain": "fuji", "since": 1, "summits": [{ "at": 1 }] }))).is_err());
+        assert!(check_setting("climb", Some(&json!("fuji"))).is_err());
     }
 
     #[test]

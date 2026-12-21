@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pause, Play, SkipForward, Square } from "lucide-react";
 import { Dial } from "../components/Dial";
+import { Expedition } from "../components/Expedition";
 import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, TextInput, useConfirm } from "../components/ui";
 import { getSetting } from "../lib/settings";
 import { QueueEditor, SessionTasksPanel, TaskAdder, TaskPicker, useNotionConfig } from "../components/Tasks";
@@ -63,6 +64,7 @@ function StartSession() {
 
       {/* Clock on top; timing on the left, tasks and label on the right; Start below both. */}
       <div className="mx-auto flex max-w-3xl flex-col items-center gap-10">
+        <Expedition state={null} />
         <Dial progress={0} color="var(--ph-focus)">
           <span className="label">Ready</span>
           <span className="mt-2 font-mono text-[56px] font-medium leading-none tabular-nums tracking-tight">
@@ -183,6 +185,7 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
 
       {/* Same layout as the start screen: clock on top, controls left, tasks right. */}
       <div className="mx-auto flex max-w-3xl flex-col items-center gap-10">
+        <Expedition state={state} />
         <Dial progress={phaseProgress(state, now)} color={color}>
           <span className="label" style={{ color }}>
             {state.paused ? "Paused" : PHASE_LABEL[state.kind]}

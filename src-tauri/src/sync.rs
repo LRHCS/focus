@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 pub const SYNCED_SETTINGS: &[&str] = &[
     "theme", "accent_color", "icon_style", "default_focus_min", "default_break_min",
     "day_start_hour", "score_config", "idle_minutes", "sound", "notion_config",
+    "climb",
 ];
 
 // Limits for sessions coming from the cloud (far above any real session).

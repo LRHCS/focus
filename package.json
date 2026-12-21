@@ -21,7 +21,8 @@
     "lucide-react": "^1.83.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "recharts": "^3.11.2"
+    "recharts": "^3.11.2",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
@@ -29,6 +30,7 @@
     "@tauri-apps/cli": "^2",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.0.2",
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
