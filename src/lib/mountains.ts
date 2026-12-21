@@ -12,8 +12,6 @@
 
 import { activeMs, type PhaseRow } from "./session";
 
-export type Shape = "pyramid" | "cone" | "table" | "massif";
-
 export type Mountain = {
   id: string;
   name: string;
@@ -26,23 +24,19 @@ export type Mountain = {
   route: string;
   /** Focus hours to the summit. */
   hours: number;
-  /** For the 3D view. */
-  shape: Shape;
-  /** Snow from this share of the scene's height up (above 1 = no snow). */
-  snow: number;
 };
 
 export const MOUNTAINS: Mountain[] = [
-  { id: "table", name: "Table Mountain", country: "South Africa", height: 1085, start: 360, startName: "Tafelberg Road", route: "Platteklip Gorge", hours: 2, shape: "table", snow: 2 },
-  { id: "olympus", name: "Mount Olympus", country: "Greece", height: 2918, start: 1100, startName: "Prionia", route: "Via Refuge A", hours: 6, shape: "massif", snow: 0.8 },
-  { id: "fuji", name: "Mount Fuji", country: "Japan", height: 3776, start: 2305, startName: "5th station", route: "Yoshida Trail", hours: 6, shape: "cone", snow: 0.82 },
-  { id: "matterhorn", name: "Matterhorn", country: "Switzerland", height: 4478, start: 2583, startName: "Schwarzsee", route: "Hörnli Ridge", hours: 7, shape: "pyramid", snow: 0.55 },
-  { id: "montblanc", name: "Mont Blanc", country: "France / Italy", height: 4806, start: 2372, startName: "Nid d'Aigle", route: "Goûter Route", hours: 10, shape: "massif", snow: 0.42 },
-  { id: "kilimanjaro", name: "Kilimanjaro", country: "Tanzania", height: 5895, start: 1800, startName: "Machame Gate", route: "Machame Route", hours: 20, shape: "cone", snow: 0.86 },
-  { id: "aconcagua", name: "Aconcagua", country: "Argentina", height: 6961, start: 2950, startName: "Horcones", route: "Normal Route", hours: 25, shape: "massif", snow: 0.6 },
-  { id: "denali", name: "Denali", country: "USA", height: 6190, start: 2200, startName: "Kahiltna base camp", route: "West Buttress", hours: 30, shape: "massif", snow: 0.25 },
-  { id: "k2", name: "K2", country: "Pakistan / China", height: 8611, start: 5150, startName: "Base camp", route: "Abruzzi Spur", hours: 35, shape: "pyramid", snow: 0.4 },
-  { id: "everest", name: "Everest", country: "Nepal / China", height: 8849, start: 5364, startName: "Base camp", route: "South Col", hours: 40, shape: "massif", snow: 0.4 },
+  { id: "table", name: "Table Mountain", country: "South Africa", height: 1085, start: 360, startName: "Tafelberg Road", route: "Platteklip Gorge", hours: 2 },
+  { id: "olympus", name: "Mount Olympus", country: "Greece", height: 2918, start: 1100, startName: "Prionia", route: "Via Refuge A", hours: 6 },
+  { id: "fuji", name: "Mount Fuji", country: "Japan", height: 3776, start: 2305, startName: "5th station", route: "Yoshida Trail", hours: 6 },
+  { id: "matterhorn", name: "Matterhorn", country: "Switzerland", height: 4478, start: 2583, startName: "Schwarzsee", route: "Hörnli Ridge", hours: 7 },
+  { id: "montblanc", name: "Mont Blanc", country: "France / Italy", height: 4806, start: 2372, startName: "Nid d'Aigle", route: "Goûter Route", hours: 10 },
+  { id: "kilimanjaro", name: "Kilimanjaro", country: "Tanzania", height: 5895, start: 1800, startName: "Machame Gate", route: "Machame Route", hours: 20 },
+  { id: "aconcagua", name: "Aconcagua", country: "Argentina", height: 6961, start: 2950, startName: "Horcones", route: "Normal Route", hours: 25 },
+  { id: "denali", name: "Denali", country: "USA", height: 6190, start: 2200, startName: "Kahiltna base camp", route: "West Buttress", hours: 30 },
+  { id: "k2", name: "K2", country: "Pakistan / China", height: 8611, start: 5150, startName: "Base camp", route: "Abruzzi Spur", hours: 35 },
+  { id: "everest", name: "Everest", country: "Nepal / China", height: 8849, start: 5364, startName: "Base camp", route: "South Col", hours: 40 },
 ];
 
 export const mountainById = (id: string) => MOUNTAINS.find((m) => m.id === id) ?? MOUNTAINS[0];

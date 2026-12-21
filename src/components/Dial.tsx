@@ -9,13 +9,13 @@ const TICKS = 60;
  * The timer dial: 60 tick marks (longer every 5), a thin track and a glowing
  * progress arc. `progress` goes 0 → 1; `children` sit in the middle.
  */
-export function Dial({ progress, color, children }: { progress: number; color: string; children: ReactNode }) {
+export function Dial({ progress, color, size = SIZE, children }: { progress: number; color: string; size?: number; children: ReactNode }) {
   const p = Math.min(1, Math.max(0, progress));
   const circumference = 2 * Math.PI * R;
 
   return (
-    <div className="relative" style={{ width: SIZE, height: SIZE }}>
-      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="absolute inset-0">
+    <div className="relative" style={{ width: size, height: size }}>
+      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="absolute inset-0 h-full w-full">
         {Array.from({ length: TICKS }, (_, i) => {
           const major = i % 5 === 0;
           const angle = (i / TICKS) * 2 * Math.PI - Math.PI / 2;

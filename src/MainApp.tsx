@@ -126,7 +126,8 @@ export default function MainApp() {
         <TitleBar />
         {/* `key` remounts the scroll area on navigation, so every page starts at the top. */}
         <main key={`${page}-${reportId}`} className="relative flex-1 overflow-y-auto">
-          <div className="rise mx-auto max-w-[820px] px-12 pb-24 pt-4">
+          {/* The homepage (Session) fills the whole pane; other pages are a centred column. */}
+          <div className={reportId === null && page === "session" ? "h-full" : "rise mx-auto max-w-[820px] px-12 pb-24 pt-4"}>
             {reportId !== null ? (
               <SessionReport id={reportId} onClose={() => setReportId(null)} />
             ) : page === "session" ? (

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Pause, Play, SkipForward, Square } from "lucide-react";
 import { Dial } from "../components/Dial";
-import { Expedition } from "../components/Expedition";
-import { Button, Field, Kbd, PageHeader, Panel, Readout, Segmented, TextInput, useConfirm } from "../components/ui";
+import { Expedition, glass } from "../components/Expedition";
+import { Button, Field, Kbd, Panel, Readout, Segmented, TextInput, useConfirm } from "../components/ui";
 import { getSetting } from "../lib/settings";
 import { QueueEditor, SessionTasksPanel, TaskAdder, TaskPicker, useNotionConfig } from "../components/Tasks";
 import type { Task } from "../lib/notion";
@@ -14,6 +14,43 @@ const PRESETS = ["25/5", "50/10", "90/15"] as const;
 /** Start screen, or the running session if there is one. */
 export default function SessionPage({ state }: { state: TimerState }) {
   return state ? <Running state={state} /> : <StartSession />;
+}
+
+/**
+ * The homepage layout: the expedition fills the page with the timer floating
+ * on it, and the controls sit in a column on the right.
+ */
+function Layout({ state, timer, children }: { state: TimerState; timer: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex h-full">
+      <div className="min-w-0 flex-1">
+        <Expedition state={state}>
+          <TimerDisc>{timer}</TimerDisc>
+        </Expedition>
+      </div>
+      <aside className="flex w-[340px] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-panel px-6 py-6">{children}</aside>
+    </div>
+  );
+}
+
+/** The dial on frosted glass, with light text in both themes (it sits on the 3D scene). */
+function TimerDisc({ children }: { children: ReactNode }) {
+  const light = { "--fg": "#e6edf7", "--muted": "#aab6c8", "--faint": "#7d8ba0", "--line": "rgba(255,255,255,0.14)", "--line-strong": "rgba(255,255,255,0.3)" } as CSSProperties;
+  return (
+    <div className={`rounded-full p-2 ${glass}`} style={light}>
+      {children}
+    </div>
+  );
+}
+
+/** Small mono section label + title at the top of the side column. */
+function ColumnHeader({ section, title }: { section: string; title: string }) {
+  return (
+    <header>
+      <div className="label">{section}</div>
+      <h1 className="mt-1 truncate text-[22px] font-semibold leading-tight tracking-tight">{title}</h1>
+    </header>
+  );
 }
 
 function greeting(): string {
@@ -59,73 +96,56 @@ function StartSession() {
   const preset = PRESETS.find((p) => p === `${focusMin}/${breakMin}`) ?? null;
 
   return (
-    <>
-      <PageHeader index="01" section="Session" title={greeting()} description="Set the clock, name what you're working on, and go." />
-
-      {/* Clock on top; timing on the left, tasks and label on the right; Start below both. */}
-      <div className="mx-auto flex max-w-3xl flex-col items-center gap-10">
-        <Expedition state={null} />
-        <Dial progress={0} color="var(--ph-focus)">
+    <Layout
+      state={null}
+      timer={
+        <Dial progress={0} color="var(--ph-focus)" size={220}>
           <span className="label">Ready</span>
-          <span className="mt-2 font-mono text-[56px] font-medium leading-none tabular-nums tracking-tight">
-            {String(focusMin).padStart(2, "0")}:00
-          </span>
-          <span className="mt-3 font-mono text-[12px] text-muted">+ {breakMin} min break</span>
+          <span className="mt-1 font-mono text-[42px] font-medium leading-none tabular-nums tracking-tight">{String(focusMin).padStart(2, "0")}:00</span>
+          <span className="mt-2 font-mono text-[11px] text-muted">+ {breakMin} min break</span>
         </Dial>
-
-        <div className="grid w-full grid-cols-2 items-start gap-10">
-          <div className="flex flex-col gap-6">
-            <Field label="Preset">
-              <Segmented
-                options={PRESETS.map((p) => ({ value: p, label: p.replace("/", " / ") }))}
-                value={preset}
-                onChange={(p) => {
-                  const [f, b] = p.split("/").map(Number);
-                  setFocusMin(f);
-                  setBreakMin(b);
-                }}
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Focus">
-                <MinutesInput value={focusMin} max={180} onChange={setFocusMin} />
-              </Field>
-              <Field label="Break">
-                <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
-              </Field>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-6">
-            <Field label="Tasks" hint={`Optional. Worked on in this order; tick each off with ✓ Done.${cfg ? "" : " Connect Notion in Settings to pick tasks from there."}`}>
-              <div className="flex flex-col gap-2">
-                <QueueEditor items={queue} onChange={setQueue} />
-                <TaskAdder onAdd={(t) => setQueue([...queue, t])} />
-                {cfg && <TaskPicker cfg={cfg} exclude={queue.map((t) => t.page_id)} onPick={(t) => setQueue([...queue, t])} />}
-              </div>
-            </Field>
-            <Field label="Label" hint="Optional. Names the session in the timer and the report; defaults to the first task.">
-              <TextInput
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && start()}
-                placeholder="Analysis II – sheet 7"
-              />
-            </Field>
-          </div>
-        </div>
-
-        <div className="w-full max-w-sm">
-          {error && <p className="mb-3 text-center text-[13px] text-danger">{error}</p>}
-          <Button variant="primary" size="lg" icon={Play} onClick={start} disabled={starting} className="w-full">
-            Start focus
-          </Button>
-          <p className="mt-3 flex items-center justify-center gap-2 text-[12px] text-faint">
-            <Kbd>{hotkey}</Kbd> shows / hides the timer
-          </p>
-        </div>
+      }
+    >
+      <ColumnHeader section="Session" title={greeting()} />
+      <Field label="Preset">
+        <Segmented
+          options={PRESETS.map((p) => ({ value: p, label: p.replace("/", " / ") }))}
+          value={preset}
+          onChange={(p) => {
+            const [f, b] = p.split("/").map(Number);
+            setFocusMin(f);
+            setBreakMin(b);
+          }}
+        />
+      </Field>
+      <div className="grid grid-cols-2 gap-4">
+        <Field label="Focus">
+          <MinutesInput value={focusMin} max={180} onChange={setFocusMin} />
+        </Field>
+        <Field label="Break">
+          <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
+        </Field>
       </div>
-    </>
+      <Field label="Tasks" hint={`Optional. Worked on in this order; tick each off with ✓ Done.${cfg ? "" : " Connect Notion in Settings to pick tasks from there."}`}>
+        <div className="flex flex-col gap-2">
+          <QueueEditor items={queue} onChange={setQueue} />
+          <TaskAdder onAdd={(t) => setQueue([...queue, t])} />
+          {cfg && <TaskPicker cfg={cfg} exclude={queue.map((t) => t.page_id)} onPick={(t) => setQueue([...queue, t])} />}
+        </div>
+      </Field>
+      <Field label="Label" hint="Optional. Names the session in the timer and the report; defaults to the first task.">
+        <TextInput value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && start()} placeholder="Analysis II – sheet 7" />
+      </Field>
+      <div className="mt-auto pt-2">
+        {error && <p className="mb-3 text-center text-[13px] text-danger">{error}</p>}
+        <Button variant="primary" size="lg" icon={Play} onClick={start} disabled={starting} className="w-full">
+          Start expedition
+        </Button>
+        <p className="mt-3 flex items-center justify-center gap-2 text-[12px] text-faint">
+          <Kbd>{hotkey}</Kbd> shows / hides the timer
+        </p>
+      </div>
+    </Layout>
   );
 }
 
@@ -180,57 +200,53 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
   }, [state.kind, state.paused]);
 
   return (
-    <>
-      <PageHeader index="01" section="Session · live" title={state.task_label ?? "Untitled session"} />
-
-      {/* Same layout as the start screen: clock on top, controls left, tasks right. */}
-      <div className="mx-auto flex max-w-3xl flex-col items-center gap-10">
-        <Expedition state={state} />
-        <Dial progress={phaseProgress(state, now)} color={color}>
+    <Layout
+      state={state}
+      timer={
+        <Dial progress={phaseProgress(state, now)} color={color} size={220}>
           <span className="label" style={{ color }}>
             {state.paused ? "Paused" : PHASE_LABEL[state.kind]}
           </span>
-          <span className="mt-2 font-mono text-[56px] font-medium leading-none tabular-nums tracking-tight">
-            {state.kind === "waiting" && <span className="text-[30px] text-muted">+</span>}
+          <span className="mt-1 font-mono text-[42px] font-medium leading-none tabular-nums tracking-tight">
+            {state.kind === "waiting" && <span className="text-[24px] text-muted">+</span>}
             {formatClock(displaySeconds(state, now))}
           </span>
-          <span className="mt-3 font-mono text-[12px] text-muted">block {String(block).padStart(2, "0")}</span>
+          <span className="mt-2 font-mono text-[11px] text-muted">block {String(block).padStart(2, "0")}</span>
         </Dial>
-
-        <div className="grid w-full grid-cols-2 items-start gap-10">
-          <div className="flex flex-col gap-6">
-            <Panel>
-              <div className="grid grid-cols-2 divide-x divide-line">
-                <Readout label="Blocks done" value={state.focus_blocks_done} />
-                <Readout label="Rhythm" value={`${state.focus_min}/${state.break_min}`} unit="min" />
-              </div>
-            </Panel>
-            <div className="flex flex-wrap gap-2">
-              {state.kind === "waiting" ? (
-                <Button variant="primary" size="lg" icon={Play} onClick={timer.startFocus} className="flex-1">
-                  Start focus
-                </Button>
-              ) : (
-                <Button size="lg" icon={state.paused ? Play : Pause} onClick={state.paused ? timer.resume : timer.pause} className="flex-1">
-                  {state.paused ? "Resume" : "Pause"}
-                </Button>
-              )}
-              {state.kind === "break" && (
-                <Button size="lg" icon={SkipForward} onClick={timer.startFocus}>
-                  Skip break
-                </Button>
-              )}
-            </div>
-            <p className="-mt-3 flex items-center gap-2 text-[12px] text-faint">
-              <Kbd>Space</Kbd> {state.kind === "waiting" ? "starts focus" : state.paused ? "resumes" : "pauses"}
-            </p>
-            <Button variant="ghost" icon={Square} onClick={end} className="self-start">
-              End session
-            </Button>
-          </div>
-          <SessionTasksPanel />
+      }
+    >
+      <ColumnHeader section="Session · live" title={state.task_label ?? "Untitled session"} />
+      <Panel>
+        <div className="grid grid-cols-2 divide-x divide-line">
+          <Readout label="Blocks done" value={state.focus_blocks_done} />
+          <Readout label="Rhythm" value={`${state.focus_min}/${state.break_min}`} unit="min" />
         </div>
+      </Panel>
+      <div>
+        <div className="flex flex-wrap gap-2">
+          {state.kind === "waiting" ? (
+            <Button variant="primary" size="lg" icon={Play} onClick={timer.startFocus} className="flex-1">
+              Start focus
+            </Button>
+          ) : (
+            <Button size="lg" icon={state.paused ? Play : Pause} onClick={state.paused ? timer.resume : timer.pause} className="flex-1">
+              {state.paused ? "Resume" : "Pause"}
+            </Button>
+          )}
+          {state.kind === "break" && (
+            <Button size="lg" icon={SkipForward} onClick={timer.startFocus}>
+              Skip break
+            </Button>
+          )}
+        </div>
+        <p className="mt-3 flex items-center gap-2 text-[12px] text-faint">
+          <Kbd>Space</Kbd> {state.kind === "waiting" ? "starts focus" : state.paused ? "resumes" : "pauses"}
+        </p>
       </div>
-    </>
+      <SessionTasksPanel />
+      <Button variant="ghost" icon={Square} onClick={end} className="mt-auto self-start">
+        End session
+      </Button>
+    </Layout>
   );
 }
