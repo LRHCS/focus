@@ -120,3 +120,7 @@ Only you can read your data: every table has row-level security `user_id = auth.
 **Signing in with Notion (from Settings → Account) can also connect your tasks:** on Notion's screen, share your task database. Back in the app, Focus asks "Sync your Notion tasks too?"; yes saves that Notion access (Windows Credential Manager, like a pasted secret) and opens Settings → Notion to pick the database. If tasks are already connected, it doesn't ask.
 
 Google, GitHub and Notion sign-in open your browser; it comes back to the app's local server (`127.0.0.1:47821/auth/callback`, the port the Chrome extension also uses) and the app finishes signing in by itself.
+
+## Expedition terrain
+
+The 3D mountains use real elevation data from [Mapterhorn](https://mapterhorn.com) (open data from Copernicus and national surveys). `node scripts/terrain.mjs` downloads it once and writes the height maps in `src/assets/terrain/`.

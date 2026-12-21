@@ -1,0 +1,142 @@
+{
+  "table": {
+    "nearKm": 9,
+    "farKm": 40,
+    "min": 0,
+    "max": 1081,
+    "summit": [
+      344,
+      290
+    ],
+    "start": [
+      457,
+      171
+    ]
+  },
+  "olympus": {
+    "nearKm": 14,
+    "farKm": 60,
+    "min": -1,
+    "max": 2894,
+    "summit": [
+      255,
+      256
+    ],
+    "start": [
+      434,
+      246
+    ]
+  },
+  "fuji": {
+    "nearKm": 20,
+    "farKm": 80,
+    "min": -3,
+    "max": 3763,
+    "summit": [
+      255,
+      255
+    ],
+    "start": [
+      268,
+      159
+    ]
+  },
+  "matterhorn": {
+    "nearKm": 14,
+    "farKm": 60,
+    "min": 378,
+    "max": 4460,
+    "summit": [
+      256,
+      256
+    ],
+    "start": [
+      390,
+      196
+    ]
+  },
+  "montblanc": {
+    "nearKm": 16,
+    "farKm": 64,
+    "min": 387,
+    "max": 4802,
+    "summit": [
+      256,
+      255
+    ],
+    "start": [
+      159,
+      126
+    ]
+  },
+  "kilimanjaro": {
+    "nearKm": 36,
+    "farKm": 110,
+    "min": 689,
+    "max": 5881,
+    "summit": [
+      255,
+      255
+    ],
+    "start": [
+      74,
+      410
+    ]
+  },
+  "aconcagua": {
+    "nearKm": 40,
+    "farKm": 110,
+    "min": 797,
+    "max": 6897,
+    "summit": [
+      256,
+      255
+    ],
+    "start": [
+      333,
+      486
+    ]
+  },
+  "denali": {
+    "nearKm": 34,
+    "farKm": 110,
+    "min": 155,
+    "max": 6155,
+    "summit": [
+      255,
+      255
+    ],
+    "start": [
+      136,
+      414
+    ]
+  },
+  "k2": {
+    "nearKm": 22,
+    "farKm": 90,
+    "min": 3178,
+    "max": 8566,
+    "summit": [
+      255,
+      256
+    ],
+    "start": [
+      258,
+      346
+    ]
+  },
+  "everest": {
+    "nearKm": 24,
+    "farKm": 90,
+    "min": 909,
+    "max": 8732,
+    "summit": [
+      255,
+      256
+    ],
+    "start": [
+      127,
+      225
+    ]
+  }
+}
