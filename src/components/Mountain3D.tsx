@@ -137,6 +137,9 @@ function along(route: THREE.Vector3[], gained: number[], f: number): [THREE.Vect
   return [route[n - 1].clone().lerp(route[n], clamp01(t)), n];
 }
 
+/** Mini window: how far down the picture the climber sits. Its lower half is the timer. */
+const FOLLOW_AT = 0.32;
+
 const HAZE = 0xdbe7f1; // the fog's colour, and the sky's at the horizon
 
 /**
@@ -393,6 +396,8 @@ export default function Mountain3D(props: {
         if (!w || !h) return;
         renderer.setSize(w, h);
         camera.aspect = w / h;
+        // Slide the picture up, so the climber in its middle shows above the timer.
+        if (follow) camera.setViewOffset(w, h, 0, (0.5 - FOLLOW_AT) * h, w, h);
         camera.updateProjectionMatrix();
         dirty = true;
       };
