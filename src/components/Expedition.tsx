@@ -222,7 +222,7 @@ export function MiniClimb({ state }: { state: TimerState }) {
       <Suspense fallback={null}>
         <Mountain3D mountain={m} fraction={stats.fraction} follow />
       </Suspense>
-      <div className="absolute left-3 top-2.5 text-[#13233a]">
+      <div className={`absolute left-2 top-2 rounded-md px-2 py-1 ${glass}`} style={glassText}>
         <div className="text-[13px] font-semibold leading-tight">{m.name}</div>
         <div className="font-mono text-[11px] tabular-nums">
           {stats.altitude.toLocaleString()} m <span className="opacity-55">/ {m.height.toLocaleString()} m</span>
