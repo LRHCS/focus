@@ -293,7 +293,7 @@ fn spawn_tracker(app: AppHandle) {
                 };
                 let mut verdict = classify::classify(&state.rules.lock().unwrap(), &fg.app, domain.as_deref());
                 // Nothing covers it yet: save the app's guess (if it has one) as a
-                // rule to check later. Distraction guesses block from the next tick.
+                // rule to check later. (Blocking uses the guess at once: guess::allowed_in_focus.)
                 // No re-categorising of past events here: a target seen for the first
                 // time has none (and changing a guess later does re-categorise).
                 if verdict.rule_id.is_none() {
@@ -370,7 +370,7 @@ fn blocker_step(app: &AppHandle) -> Option<OverlayAction> {
         return None;
     }
     // Chrome itself is allowed by a system rule; sites are blocked by the extension.
-    let allowed = classify::classify(&state.rules.lock().unwrap(), &fg.app, None).allowed_in_focus;
+    let allowed = guess::allowed_in_focus(&state.rules.lock().unwrap(), &fg.app, None);
     let mut blocks = state.blocks.lock().unwrap();
     if !blocks.should_block(Some(phase_id), allowed, blocker::TargetKind::App, &fg.app, now) {
         return None;

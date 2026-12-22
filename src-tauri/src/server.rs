@@ -22,7 +22,7 @@
 
 use crate::blocker::{Outcome, Pending, TargetKind};
 use crate::timer::PhaseKind;
-use crate::{classify, db, focus_phase, now_ms, AppState};
+use crate::{classify, db, focus_phase, guess, now_ms, AppState};
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
@@ -197,7 +197,7 @@ async fn post_tab(
     // Should the extension block this tab? Same rules as for apps.
     let block = match (focus, domain) {
         (Some((session_id, phase_id)), Some(domain)) => {
-            let allowed = classify::classify(&state.rules.lock().unwrap(), "chrome.exe", Some(&domain)).allowed_in_focus;
+            let allowed = guess::allowed_in_focus(&state.rules.lock().unwrap(), "chrome.exe", Some(&domain));
             let mut blocks = state.blocks.lock().unwrap();
             let block = blocks.should_block(Some(phase_id), allowed, TargetKind::Site, &domain, now);
             if block {

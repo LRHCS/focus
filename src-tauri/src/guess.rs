@@ -65,6 +65,8 @@ const DOMAINS: &[(&str, Category)] = &[
     ("facebook.com", D), ("messenger.com", D), ("snapchat.com", D), ("pinterest.com", D), ("tumblr.com", D),
     ("twitter.com", D), ("threads.net", D), ("bsky.app", D), ("primevideo.com", D), ("disneyplus.com", D),
     ("hulu.com", D), ("crunchyroll.com", D), ("max.com", D), ("open.spotify.com", D), ("soundcloud.com", D),
+    ("bilibili.com", D), ("b23.tv", D), ("douyin.com", D), ("weibo.com", D), ("xiaohongshu.com", D),
+    ("iqiyi.com", D), ("youku.com", D), ("v.qq.com", D), ("huya.com", D), ("douyu.com", D),
     ("kick.com", D), ("steampowered.com", D), ("epicgames.com", D), ("roblox.com", D), ("chess.com", D),
     ("lichess.org", D), ("*.amazon.*", D), ("amazon.*", D), ("*ebay.*", D), ("aliexpress.com", D), ("temu.com", D),
     ("*zalando.*", D), ("galaxus.ch", D), ("digitec.ch", D), ("ricardo.ch", D), ("20min.ch", D),
@@ -106,6 +108,17 @@ pub fn guess(app: &str, domain: Option<&str>) -> Option<(RuleKind, String, Categ
     Some((rule.kind, pattern, rule.category))
 }
 
+/// Is this app (or site) allowed during focus? Your rules decide; if none covers
+/// it, the guess does, so a known distraction is blocked on the very first visit,
+/// before the tracker has saved the guess as a rule. Unknown = allowed.
+pub fn allowed_in_focus(rules: &[Rule], app: &str, domain: Option<&str>) -> bool {
+    let verdict = classify::classify(rules, app, domain);
+    if verdict.rule_id.is_some() {
+        return verdict.allowed_in_focus;
+    }
+    guess(app, domain).is_none_or(|(_, _, category)| category != Category::Distraction)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +150,32 @@ mod tests {
         assert_eq!(guess("chrome.exe", Some("www.coursera.org")).unwrap().1, "coursera.org");
         assert_eq!(guess("SomeGame.exe", None).unwrap().1, "somegame.exe", "wildcard → only this app");
         assert_eq!(guess("chrome.exe", Some("www.amazon.de")).unwrap().1, "www.amazon.de");
+    }
+
+    #[test]
+    fn known_distractions_are_blocked_on_the_first_visit() {
+        // No rules saved yet: the guess decides.
+        assert!(!allowed_in_focus(&[], "chrome.exe", Some("facebook.com")));
+        assert!(!allowed_in_focus(&[], "EpicGamesLauncher.exe", None));
+        assert!(allowed_in_focus(&[], "chrome.exe", Some("coursera.org")));
+        assert!(allowed_in_focus(&[], "chrome.exe", Some("something-unknown.org")), "unknown stays allowed");
+        // Your own rule beats the guess.
+        let mine = Rule {
+            id: 1,
+            kind: RuleKind::Domain,
+            pattern: "facebook.com".into(),
+            category: N,
+            allowed_in_focus: true,
+            is_system: false,
+            auto: false,
+        };
+        assert!(allowed_in_focus(&[mine], "chrome.exe", Some("facebook.com")));
+    }
+
+    #[test]
+    fn chinese_video_and_social_sites_are_distractions() {
+        for site in ["www.bilibili.com", "live.bilibili.com", "weibo.com", "www.douyin.com", "www.xiaohongshu.com"] {
+            assert_eq!(category("chrome.exe", Some(site)), Some(D), "{site}");
+        }
     }
 }
