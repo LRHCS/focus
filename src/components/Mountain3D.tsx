@@ -160,8 +160,15 @@ function skyDome(radius: number) {
 /** Build the scene for one mountain; returns how to move the climber, render and clean up. */
 function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearTex: THREE.Texture, farTex: THREE.Texture, accent: string) {
   const meta = (META as unknown as Record<string, Meta>)[mountain.id]; // written by scripts/terrain.mjs
-  const nearH = heightField(near, NEAR), farH = heightField(far, FAR);
+  const detail = heightField(near, NEAR), farH = heightField(far, FAR);
   const nearM = (meta.nearKm * 1000) / NEAR, farM = (meta.farKm * 1000) / FAR; // metres per map pixel
+  // The detailed heights, easing into the coarse ones towards the border (about one coarse cell of overlap), so the two maps meet there.
+  const nearH = (x: number, y: number) => {
+    const own = smoothstep(8, 32, Math.min(x, y, NEAR - 1 - x, NEAR - 1 - y));
+    if (own === 1) return detail(x, y);
+    const toFar = (v: number) => ((v - (NEAR - 1) / 2) * nearM) / farM + (FAR - 1) / 2;
+    return detail(x, y) * own + farH(toFar(x), toFar(y)) * (1 - own);
+  };
   const toY = (h: number) => ((Math.max(0, h) - Math.max(0, meta.min)) / UNIT) * EXAGGERATE;
   const size = (meta.nearKm * 1000) / UNIT; // the near map's width in scene units
   // Map pixel → scene position, the summit at the middle of the maps.
@@ -177,14 +184,27 @@ function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearT
   scene.fog = new THREE.Fog(HAZE, size * 1.5, farHalf + size * 0.8);
   const disposables: { dispose(): void }[] = [sky.geometry, sky.material];
 
-  // The land around (coarse), lowered a touch under the detailed map so it never shows through.
+  // The land around (coarse), with a hole where the detailed map lies: on cliffs the
+  // two differ by 100 m and more, so it would show through. Triangles that reach
+  // past the hole's edge stay, dipping under the detailed map, so there's no gap.
   const farMesh = terrainMesh(farH, FAR, farM / UNIT, toY, farTex);
   const fp = farMesh.geometry.attributes.position, inner = size / 2 - nearM / UNIT;
-  for (let k = 0; k < fp.count; k++) if (Math.abs(fp.getX(k)) < inner && Math.abs(fp.getZ(k)) < inner) fp.setY(k, fp.getY(k) - size * 0.01);
+  const inside = (k: number) => Math.abs(fp.getX(k)) < inner && Math.abs(fp.getZ(k)) < inner;
+  const tri = farMesh.geometry.index!.array, kept: number[] = [];
+  for (let t = 0; t < tri.length; t += 3) if (!(inside(tri[t]) && inside(tri[t + 1]) && inside(tri[t + 2]))) kept.push(tri[t], tri[t + 1], tri[t + 2]);
+  farMesh.geometry.setIndex(kept);
+  const shore = toY(0) + 0.05; // the dip must not go below the sea
+  for (let k = 0; k < fp.count; k++) if (inside(k)) fp.setY(k, Math.max(Math.min(fp.getY(k), shore), fp.getY(k) - size * 0.004));
   farMesh.receiveShadow = true;
   // The mountain (detailed).
   const nearMesh = terrainMesh(nearH, NEAR, nearM / UNIT, toY, nearTex);
   nearMesh.castShadow = nearMesh.receiveShadow = true;
+  // Its outermost samples hang down like a skirt, closing the gap to the coarse map.
+  const np = nearMesh.geometry.attributes.position;
+  for (let k = 0; k < np.count; k++) {
+    const i = k % NEAR, j = Math.floor(k / NEAR);
+    if (i === 0 || j === 0 || i === NEAR - 1 || j === NEAR - 1) np.setY(k, np.getY(k) - size * 0.05);
+  }
   scene.add(farMesh, nearMesh);
   for (const m of [farMesh, nearMesh]) disposables.push(m.geometry, m.material as THREE.Material);
   disposables.push(farTex, nearTex);
