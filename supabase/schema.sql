@@ -5,8 +5,9 @@
 --
 -- What leaves the PC: finished sessions (phases, blocked attempts, tasks, label
 -- and score), rules, the look / timer / score settings and which Notion
--- database holds your tasks, and the expedition (mountains chosen, summits, when
--- the climber fell, but not over which app or site). NOT the event log (which apps, sites and window
+-- database holds your tasks, the expedition (mountains chosen, summits, when
+-- the climber fell, but not over which app or site), and the running session's
+-- timer and label. NOT the event log (which apps, sites and window
 -- titles you used), the Notion secret, the hotkey.
 -- Who can read it: only you (row-level security: user_id = auth.uid()).
 
@@ -124,31 +125,39 @@ drop trigger if exists climb_events_touch on public.climb_events;
 create trigger climb_events_touch before insert on public.climb_events
   for each row execute function public.touch_synced_at();
 
--- ---------- devices ----------
--- Each PC says whether it's in a focus block right now (and until when), so
--- your other PCs can block distractions too if you turned that on there.
-create table if not exists public.device_status (
-  user_id uuid not null references auth.users on delete cascade,
-  device_id text not null check (device_id ~ '^[0-9a-f]{32}$'),
-  focus_until bigint,
-  synced_at timestamptz not null default now(),
-  primary key (user_id, device_id)
+-- ---------- running session ----------
+-- The focus session your PCs are in right now, one row per account
+-- (src/lib/social/liveSession.ts): timer, phases and label in `data`, the PCs
+-- in it in `pcs`. A PC writes it when you click something, and only if
+-- `version` is still the one it read.
+create table if not exists public.live_session (
+  user_id uuid primary key references auth.users on delete cascade,
+  version bigint not null check (version > 0),
+  data jsonb not null check (pg_column_size(data) < 200000),
+  pcs text[] not null check (cardinality(pcs) <= 50 and pg_column_size(pcs) < 4000)
 );
-alter table public.device_status enable row level security;
-drop policy if exists "device_status: own" on public.device_status;
-create policy "device_status: own" on public.device_status for all to authenticated
+alter table public.live_session enable row level security;
+grant select, insert, update on public.live_session to authenticated;
+drop policy if exists "live_session: read own" on public.live_session;
+create policy "live_session: read own" on public.live_session for select to authenticated
+  using (user_id = auth.uid());
+drop policy if exists "live_session: add own" on public.live_session;
+create policy "live_session: add own" on public.live_session for insert to authenticated
+  with check (user_id = auth.uid());
+drop policy if exists "live_session: change own" on public.live_session;
+create policy "live_session: change own" on public.live_session for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
-drop trigger if exists device_status_touch on public.device_status;
-create trigger device_status_touch before insert or update on public.device_status
-  for each row execute function public.touch_synced_at();
+
+-- Up to 1.4.1 each PC wrote here until when it was focusing. Once all your PCs
+-- have a newer version, you can delete it:  drop table public.device_status;
 
 -- ---------- live updates ----------
--- Tell your other PCs at once when one of these gets a new row (Supabase
+-- Tell your other PCs at once when one of these changes (Supabase
 -- Realtime; row-level security applies there too).
 do $$
 declare t text;
 begin
-  foreach t in array array['climb_events', 'sync_sessions'] loop
+  foreach t in array array['climb_events', 'sync_sessions', 'live_session'] loop
     if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;

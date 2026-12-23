@@ -15,12 +15,13 @@
 //! - `&mut self` means the method may change the Timer; `&self` means read-only.
 
 use crate::db;
+use crate::live::{self, Live};
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const MINUTE_MS: i64 = 60_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")] // serialised to JS as "focus" / "break" / "waiting"
 pub enum PhaseKind {
     Focus,
@@ -30,11 +31,20 @@ pub enum PhaseKind {
 }
 
 impl PhaseKind {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             PhaseKind::Focus => "focus",
             PhaseKind::Break => "break",
             PhaseKind::Waiting => "waiting",
+        }
+    }
+
+    /// From the `phases` table, which allows only these three.
+    pub fn parse(s: &str) -> PhaseKind {
+        match s {
+            "focus" => PhaseKind::Focus,
+            "break" => PhaseKind::Break,
+            _ => PhaseKind::Waiting,
         }
     }
 }
@@ -106,6 +116,9 @@ pub struct Snapshot {
 #[derive(Default)]
 pub struct Timer {
     session: Option<Session>,
+    /// How often you changed the session here (start, pause, …, end), so the app
+    /// can tell whether your other PCs still have to hear about it.
+    clicks: u64,
 }
 
 impl Timer {
@@ -131,6 +144,7 @@ impl Timer {
         }
         let id = db::insert_session(conn, now, focus_min, break_min, task_label.as_deref())?;
         let phase_id = db::insert_phase(conn, id, PhaseKind::Focus.as_str(), now)?;
+        self.clicks += 1;
         self.session = Some(Session {
             id,
             focus_min,
@@ -181,6 +195,7 @@ impl Timer {
     /// "Start focus" after a break, or "Skip break" during one.
     pub fn start_focus(&mut self, conn: &Connection, now: i64) -> rusqlite::Result<()> {
         let Some(s) = self.session.as_mut() else { return Ok(()) };
+        self.clicks += 1;
         match s.phase.kind {
             PhaseKind::Break => switch_to(conn, s, PhaseKind::Focus, now, false), // skipped = not completed
             PhaseKind::Waiting => switch_to(conn, s, PhaseKind::Focus, now, true),
@@ -192,6 +207,7 @@ impl Timer {
         if let Some(s) = self.session.as_mut() {
             if s.phase.kind != PhaseKind::Waiting && s.phase.paused_since.is_none() {
                 s.phase.paused_since = Some(now);
+                self.clicks += 1;
             }
         }
     }
@@ -201,6 +217,7 @@ impl Timer {
             // `take()` moves the value out and leaves `None` behind.
             if let Some(since) = s.phase.paused_since.take() {
                 s.phase.paused_ms += now - since;
+                self.clicks += 1;
             }
         }
     }
@@ -210,17 +227,72 @@ impl Timer {
         if let Some(s) = self.session.as_mut().filter(|s| s.task_label.is_none()) {
             db::set_session_label(conn, s.id, label)?;
             s.task_label = Some(label.to_string());
+            self.clicks += 1;
         }
         Ok(())
     }
 
     /// End the session. Returns its id so the UI can open the report.
     pub fn end(&mut self, conn: &Connection, now: i64) -> rusqlite::Result<Option<i64>> {
+        let ended = self.leave(conn, now)?;
+        self.clicks += u64::from(ended.is_some());
+        Ok(ended)
+    }
+
+    /// The app is quitting: end the session here, but that's no "End" for your
+    /// other PCs (src/lib/live.ts `decide`).
+    pub fn leave(&mut self, conn: &Connection, now: i64) -> rusqlite::Result<Option<i64>> {
         let Some(s) = self.session.take() else { return Ok(None) };
         let completed = false; // the current phase was cut short
         db::close_phase(conn, s.phase.id, now, s.phase.total_paused(now), completed)?;
         db::end_session(conn, s.id, now)?;
         Ok(Some(s.id))
+    }
+
+    // ---------- shared with your other PCs (live.rs) ----------
+
+    pub fn clicks(&self) -> u64 {
+        self.clicks
+    }
+
+    /// The session as your other PCs need it: the running one, or the last one that ended here.
+    pub fn live(&self, conn: &Connection) -> rusqlite::Result<Option<Live>> {
+        let mut live = live::latest(conn)?;
+        // Pauses of the current phase are only written down when it ends.
+        if let (Some(s), Some(l)) = (&self.session, &mut live) {
+            l.paused_since = s.phase.paused_since;
+            if let Some(phase) = l.phases.last_mut() {
+                phase.paused_ms = s.phase.paused_ms;
+            }
+        }
+        Ok(live)
+    }
+
+    /// Do what the shared session says: join it, pause, go on, or end.
+    /// Returns the id of this PC's copy.
+    pub fn follow(&mut self, conn: &Connection, now: i64, live: &Live) -> rusqlite::Result<i64> {
+        let (id, phase_ids) = live::save(conn, self.session.as_ref().map(|s| s.id), live)?;
+        let done = |p: &live::LivePhase| p.kind == PhaseKind::Focus && p.completed;
+        let current = live.phases.last().zip(phase_ids.last()).filter(|_| live.ended_at.is_none());
+        self.session = current.map(|(p, &phase_id)| Session {
+            id,
+            focus_min: live.focus_min,
+            break_min: live.break_min,
+            task_label: live.label.clone(),
+            phase: Phase {
+                id: phase_id,
+                kind: p.kind,
+                started_at: p.started_at,
+                duration_ms: duration_ms(p.kind, live.focus_min, live.break_min),
+                paused_ms: p.paused_ms,
+                paused_since: live.paused_since,
+            },
+            focus_blocks_done: live.phases.iter().filter(|p| done(p)).count() as i64,
+            last_focus_phase: live.phases.iter().zip(&phase_ids).rfind(|(p, _)| done(p)).map(|(_, &id)| id),
+        });
+        // Phases that ran out since the last click.
+        while self.tick(conn, now)?.is_some() {}
+        Ok(id)
     }
 
     pub fn snapshot(&self, now: i64) -> Option<Snapshot> {
@@ -248,13 +320,17 @@ impl Timer {
 fn switch_to(conn: &Connection, s: &mut Session, next: PhaseKind, at: i64, completed: bool) -> rusqlite::Result<()> {
     db::close_phase(conn, s.phase.id, at, s.phase.total_paused(at), completed)?;
     let id = db::insert_phase(conn, s.id, next.as_str(), at)?;
-    let duration_ms = match next {
-        PhaseKind::Focus => Some(s.focus_min * MINUTE_MS),
-        PhaseKind::Break => Some(s.break_min * MINUTE_MS),
-        PhaseKind::Waiting => None,
-    };
+    let duration_ms = duration_ms(next, s.focus_min, s.break_min);
     s.phase = Phase { id, kind: next, started_at: at, duration_ms, paused_ms: 0, paused_since: None };
     Ok(())
+}
+
+fn duration_ms(kind: PhaseKind, focus_min: i64, break_min: i64) -> Option<i64> {
+    match kind {
+        PhaseKind::Focus => Some(focus_min * MINUTE_MS),
+        PhaseKind::Break => Some(break_min * MINUTE_MS),
+        PhaseKind::Waiting => None,
+    }
 }
 
 #[cfg(test)]

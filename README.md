@@ -91,22 +91,30 @@ Starting a session lists open tasks due in the next 7 days (overdue included), o
 
 ## Accounts and sync (optional)
 
-There's one app and one installer. Without an account, Focus is fully offline (apart from Notion, if you connect it). In **Settings → Account** you can sign in (email, Google, GitHub or Notion); then your study follows you to every PC you sign in on, and you can block distractions on one PC while another one focuses. Settings → Account also shows when it last synced. Signing out stops syncing; everything on the PC stays.
+There's one app and one installer. Without an account, Focus is fully offline (apart from Notion, if you connect it). In **Settings → Account** you can sign in (email, Google, GitHub or Notion); then your study follows you to every PC you sign in on, and your other PCs can join a running expedition. Settings → Account also shows when it last synced. Signing out stops syncing; everything on the PC stays.
 
 **Connecting Notion while signed out:** clicking **Connect** in Settings → Notion asks whether to sign in with Notion. **Sign in with Notion** signs you in and uses that Notion access for tasks too (share your task database on Notion's screen, then pick it in Settings → Notion). **Just tasks** connects only the pasted secret, as before.
 
 (Up to 1.2.x there was a separate "Focus Social" installer. Installing this version replaces either one and keeps your data: same data folder, same installer identity.)
 
-**What syncs** (sessions and the expedition within seconds, over a live connection; the rest every minute):
+**What syncs** (the running session, finished ones and the expedition within seconds, over a live connection; the rest every minute):
 
 - **Finished sessions** with their focus blocks, breaks, label, tasks, blocked attempts and focus score. A session from another PC appears in History, Insights and the charts like any other; its report says "recorded on another PC".
+- **The running session:** its timer, phases and label (see "Join focus from my other PCs").
 - **Rules** (including deletions and the app's guesses) and these **settings**: theme, accent colour, icon style, default focus / break length, day start, score weights, idle minutes, sound, and which Notion database holds your tasks.
 - **The expedition**: mountains chosen, summits, and when the climber fell (not over which app or site). The height follows from these and your sessions, so focus on one PC moves the climber on the others once the session ends. Focusing on two PCs at once counts once.
 - If the same rule or setting is changed on two PCs, the later change wins.
 
 **What stays on each PC:** the event log, that is which apps and sites you used and their window titles. That's why a session from another PC brings its score along instead of having it recomputed, and why it adds no time to "Top apps / sites" or "Focus time by category". Also local: the hotkey, "store window titles", and the Notion secret (Windows Credential Manager).
 
-**Block on this PC while another one focuses** (Settings → Account, off by default, per PC): while a focus block runs on another PC signed in to the same account, this PC blocks distraction apps and sites too, within about 20 s. It tracks nothing and starts no session, so these blocks aren't logged, but they do make your climber fall; "Override" still works after 5 s and lasts for that focus block. Each PC says whether it's focusing in `device_status` (until when, renewed every minute); one that hasn't been heard from for 3 minutes counts as not focusing.
+**Join focus from my other PCs** (Settings → Account, per PC; off until you turn it on, unless the block option below was on): start an expedition on one PC and this one joins within seconds; its mini timer opens and the main window stays as it is. Pause, resume, skip, start and end work from any of them, for all of them.
+- Each PC tracks and blocks on its own. History counts the session once, with the score from the PC you used most, and the tasks from all of them.
+- If two PCs start at the same moment, the one that started first wins. A PC that's offline carries on by itself and catches up later.
+- Quitting Focus, or a crash, only takes that PC out of the session; it's back in when Focus starts again. If no other PC was in it, the session ends.
+- A PC with this off still shares the sessions you start on it, unless another PC is already in one.
+- It's one row per account (`live_session`), written only when you click something. A session nobody touched for an hour isn't joined any more.
+
+**Block on this PC while another one focuses** (Settings → Account, off by default, per PC; for a PC that shouldn't join): while a focus block runs on another PC signed in to the same account, this PC blocks distraction apps and sites too. It tracks nothing and starts no session, so these blocks aren't logged, but they do make your climber fall; "Override" still works after 5 s and lasts for that focus block.
 
 **One account per PC:** a PC's data syncs with the first account that syncs on it. If someone else signs in there, nothing syncs for them (Settings → Account says so), so two people sharing a PC never copy each other's data into their accounts.
 

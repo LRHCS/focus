@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-23): 1.4.1 is released (milestones 1–11 as changed below, and 14). Milestones 15–17 are approved. **15 and 16 are built and wait for your test and merge** (16 needs `supabase/schema.sql` run again); 17 is next.
+Status (2026-12-23): 1.4.1 is released (milestones 1–11 as changed below, and 14). Milestones 15–17 are approved. **15, 16 and 17 are built and wait for your test and merge** (16 and 17 need `supabase/schema.sql` run again, once for both).
 
 ---
 
@@ -279,12 +279,13 @@ Who uses this in the next 2 weeks? You, daily, on two PCs.
 - **A PC that syncs for the first time** (while another one's climb is in the cloud) adds only what it has more of, then uses the shared list (`joinClimbs`).
 - **Focusing on two PCs at once** counts once towards the climb.
 - **Shared session:** any PC can pause, skip, start the next focus or end it, for all of them. It appears once in History, scored by the PC you used most. If both start at the same moment, the earlier start wins. If a PC goes offline, its timer carries on.
+- **Quit or crash:** takes only that PC out; it joins again after a restart if another PC is still in the session, otherwise the session ends. A session nobody touched for an hour isn't joined.
 - **Joining:** the mini window opens on the joining PC. Its main window isn't touched. The setting is per PC, needs sign-in, and starts on where "block on this PC while another one focuses" is on, otherwise off. That older option stays for PCs that shouldn't join.
 
 ### How it works
 - **The climb becomes a list of events** (mountain chosen, summit, fall), only ever added to. The height is worked out from the events and the focus phases, so two PCs that were offline merge without overwriting each other. SQLite migrations 6 and 7 `climb_events`; Supabase table `climb_events`. M15 builds it locally, M16 syncs it.
-- **One row per account, `live_session`,** holds the shared timer: phase, end time, paused, lengths, label, and a version number so two clicks at once can't overwrite each other.
-- **Efficient:** Supabase Realtime pushes changes over one open connection. A PC writes only when you click something; phase switches happen locally from the end time. A check every 60 s catches anything missed while offline. This replaces today's check every 20 s.
+- **One row per account, `live_session`,** holds the shared timer: all phases so far, paused, lengths, label, the PCs in it, and a version number so two clicks at once can't overwrite each other. Rules in `src/lib/live.ts`, cloud side `src/lib/social/liveSession.ts`, database side `src-tauri/src/live.rs` (migration 8: each PC's copy has the same `shared_id`, and `used_ms` picks the one History shows).
+- **Efficient:** Supabase Realtime pushes changes over one open connection. A PC writes only when you click something; phase switches happen locally from the end time. A check every 60 s catches anything missed while offline. This replaces the check every 20 s and `device_status`.
 - **What newly leaves the PC:** mountain, summits, the time and height of each fall (not the app or site), and the running session's timer and label. Only you can read it (row-level security).
 - **You run `supabase/schema.sql` again** before testing M16 and M17. Both PCs need the new version.
 

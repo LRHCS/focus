@@ -47,6 +47,8 @@ export function toSynced(d: SessionDetail, cfg: ScoreConfig) {
     blocks: d.blocks.map(({ phase_id, at, kind, target, outcome }) => ({ phase_id, at, kind, target, outcome })),
     tasks: d.tasks.map(({ page_id, title, started_at, ended_at, completed }) => ({ page_id, title, started_at, ended_at, completed })),
     score: remoteScore(d, cfg),
+    shared_id: s.shared_id,
+    used_ms: s.used_ms,
   };
 }
 
@@ -176,43 +178,24 @@ export function syncClimb(user: string): Promise<void> {
   return next;
 }
 
-/** Calls back when one of your PCs adds to the climb or uploads a session, and once connected. Returns how to stop. */
-export function onRemoteChange(user: string, climb: () => void, all: () => void): () => void {
-  const added = (table: string) => ({ event: "INSERT" as const, schema: "public", table, filter: `user_id=eq.${user}` });
+/**
+ * Calls back when one of your PCs adds to the climb, uploads a session or
+ * changes the shared one, and once connected (`all`). Returns how to stop.
+ */
+export function onRemoteChange(user: string, on: { climb: () => void; live: (row: unknown) => void; all: () => void }): () => void {
+  const mine = (table: string) => ({ schema: "public", table, filter: `user_id=eq.${user}` });
   const channel = supabase
     .channel("sync")
-    .on("postgres_changes", added("climb_events"), climb)
-    .on("postgres_changes", added("sync_sessions"), all)
+    .on("postgres_changes", { event: "INSERT", ...mine("climb_events") }, on.climb)
+    .on("postgres_changes", { event: "INSERT", ...mine("sync_sessions") }, on.all)
+    .on("postgres_changes", { event: "INSERT", ...mine("live_session") }, (p) => on.live(p.new))
+    .on("postgres_changes", { event: "UPDATE", ...mine("live_session") }, (p) => on.live(p.new))
     .subscribe((status) => {
-      if (status === "SUBSCRIBED") all(); // also after a dropped connection: catch up
+      if (status === "SUBSCRIBED") on.all(); // also after a dropped connection: catch up
     });
   return () => {
     supabase.removeChannel(channel);
   };
-}
-
-// ---------- block on my other PCs ----------
-// Each PC writes whether it's in a focus block (device_status.focus_until). A PC
-// with "block on my other PCs" on reads the others' and blocks distractions
-// while one of them is focusing. It doesn't track anything or start a session.
-
-/** A PC that hasn't written for this long is treated as not focusing (closed, offline). */
-const STALE_MS = 3 * 60_000;
-
-/** Tell your other PCs until when this one is in a focus block (null = it isn't). */
-export async function publishFocus(user: string, focusUntil: number | null) {
-  const device = await invoke<string>("sync_device_id");
-  await run(supabase.from("device_status").upsert({ user_id: user, device_id: device, focus_until: focusUntil }, { onConflict: "user_id,device_id" }));
-}
-
-/** Until when another of your PCs is in a focus block (null = none is). */
-export async function otherPcFocusUntil(): Promise<number | null> {
-  const device = await invoke<string>("sync_device_id");
-  const fresh = new Date(Date.now() - STALE_MS).toISOString();
-  const rows = (await run(
-    supabase.from("device_status").select("focus_until").neq("device_id", device).gt("focus_until", Date.now()).gte("synced_at", fresh),
-  )) as { focus_until: number }[];
-  return rows.length > 0 ? Math.max(...rows.map((r) => r.focus_until)) : null;
 }
 
 let running = false;
