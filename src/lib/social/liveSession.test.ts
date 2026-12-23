@@ -28,7 +28,7 @@ it("a session that can't be shared says so, until it works again", async () => {
   vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { shareSession, sharingError } = await import("./liveSession");
-  const live = shareSession("me", () => {});
+  const live = shareSession("me");
 
   live.check();
   await vi.waitFor(() => expect(sharingError()).toContain("supabase/schema.sql"));

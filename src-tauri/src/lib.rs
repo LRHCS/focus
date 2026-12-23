@@ -660,6 +660,23 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     if enabled { launcher.enable() } else { launcher.disable() }.map_err(to_err)
 }
 
+/// A session began, here or on another of your PCs: the mini timer takes over
+/// from the main window.
+fn show_mini_only(app: &AppHandle) -> Result<(), String> {
+    open_mini(app).map_err(to_err)?;
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    Ok(())
+}
+
+/// Session `id` ended, here or on another of your PCs: the main window comes
+/// back and opens its report.
+fn show_report(app: &AppHandle, id: i64) {
+    show_main(app);
+    let _ = app.emit("session-ended", id);
+}
+
 /// JS passes camelCase keys (`focusMin`); Tauri maps them to these snake_case names.
 /// `async` because it creates a window: on Windows, creating a window from a
 /// synchronous command blocks the main thread and the new window stays blank.
@@ -670,11 +687,7 @@ async fn start_session(app: AppHandle, focus_min: i64, break_min: i64, task_labe
     }
     let label = task_label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
     with_timer(&app, |t, conn, now| t.start(conn, now, focus_min, break_min, label))?;
-    open_mini(&app).map_err(|e| e.to_string())?;
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.hide();
-    }
-    Ok(())
+    show_mini_only(&app)
 }
 
 #[tauri::command]
@@ -751,7 +764,7 @@ fn live_state(state: State<AppState>) -> Result<LiveState, String> {
 }
 
 /// Do what your other PCs' session says: join it, pause, go on, or end.
-/// Joining opens the mini window; the main window stays as it is.
+/// The windows change just like after a click here.
 #[tauri::command]
 async fn live_follow(app: AppHandle, live: live::Live) -> Result<(), String> {
     live.check(now_ms())?;
@@ -759,9 +772,10 @@ async fn live_follow(app: AppHandle, live: live::Live) -> Result<(), String> {
         return Ok(());
     }
     let mut was_running = false;
+    let mut id = 0;
     with_timer(&app, |t, conn, now| {
         was_running = t.is_running();
-        let id = t.follow(conn, now, &live)?;
+        id = t.follow(conn, now, &live)?;
         if let Some(at) = live.ended_at {
             db::end_session_task(conn, id, at, false)?;
         }
@@ -770,16 +784,16 @@ async fn live_follow(app: AppHandle, live: live::Live) -> Result<(), String> {
     if live.ended_at.is_some() {
         close_mini(&app);
         backup_db(&app.state::<AppState>());
+        show_report(&app, id);
     } else if !was_running {
-        open_mini(&app).map_err(to_err)?;
+        show_mini_only(&app)?;
     }
     Ok(())
 }
 
 fn end_session_now(app: &AppHandle) -> Result<(), String> {
     if let Some(id) = finish_session(app, Timer::end)? {
-        show_main(app);
-        let _ = app.emit("session-ended", id); // main window opens the report
+        show_report(app, id);
     }
     Ok(())
 }

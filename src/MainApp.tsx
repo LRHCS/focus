@@ -70,7 +70,7 @@ export default function MainApp() {
     updateAppIcon(iconStyle, accent).catch((e) => console.error("icon update failed", e));
   }, [iconStyle, accent]);
 
-  // Rust emits "session-ended" with the session id when you click End.
+  // Rust emits "session-ended" with the session id when you click End, here or on another PC.
   useEffect(() => {
     const unlisten = listen<number>("session-ended", (e) => {
       setReportId(e.payload);

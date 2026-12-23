@@ -107,7 +107,7 @@ There's one app and one installer. Without an account, Focus is fully offline (a
 
 **What stays on each PC:** the event log, that is which apps and sites you used and their window titles. That's why a session from another PC brings its score along instead of having it recomputed, and why it adds no time to "Top apps / sites" or "Focus time by category". Also local: the hotkey, "store window titles", and the Notion secret (Windows Credential Manager).
 
-**Join focus from my other PCs** (Settings → Account, per PC; off until you turn it on, unless the block option below was on): start an expedition on one PC and this one joins within seconds; its mini timer opens and the main window stays as it is. Pause, resume, skip, start and end work from any of them, for all of them.
+**Join focus from my other PCs** (Settings → Account, per PC; off until you turn it on, unless the block option below was on): start an expedition on one PC and this one joins within seconds; its mini timer replaces the main window, as if you had started there. When the session ends, the main window comes back with the report on every PC. Pause, resume, skip, start and end work from any of them, for all of them.
 - Each PC tracks and blocks on its own. History counts the session once, with the score from the PC you used most, and the tasks from all of them.
 - If two PCs start at the same moment, the one that started first wins. A PC that's offline carries on by itself and catches up later.
 - Quitting Focus, or a crash, only takes that PC out of the session; it's back in when Focus starts again. If no other PC was in it, the session ends.

@@ -30,8 +30,7 @@ const explain = (message: string) =>
     ? "Can't share sessions yet: your Supabase project is missing a table. Run supabase/schema.sql in its SQL Editor, then restart Focus on every PC."
     : `Can't share sessions right now: ${message}`;
 
-/** `onEnded`: the session ended because another PC ended it. */
-export function shareSession(user: string, onEnded: () => void) {
+export function shareSession(user: string) {
   let row: Row | null | undefined; // undefined = not read yet
   let known: number | null = null; // the version this PC last wrote or followed
   let sentClicks = 0; // clicks here the others know about
@@ -77,8 +76,7 @@ export function shareSession(user: string, onEnded: () => void) {
         await invoke("live_follow", { live: data });
         known = version;
         sentClicks = clicks;
-        if (data.ended_at !== null) onEnded();
-        else if (!pcs.includes(me) && !(await write(data, [...pcs, me]))) continue;
+        if (data.ended_at === null && !pcs.includes(me) && !(await write(data, [...pcs, me]))) continue;
       }
       break;
     }
