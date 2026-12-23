@@ -21,7 +21,6 @@ use serde::{Deserialize, Serialize};
 pub const SYNCED_SETTINGS: &[&str] = &[
     "theme", "accent_color", "icon_style", "default_focus_min", "default_break_min",
     "day_start_hour", "score_config", "idle_minutes", "sound", "notion_config",
-    "climb",
 ];
 
 // Limits for sessions coming from the cloud (far above any real session).
@@ -454,6 +453,17 @@ mod tests {
         let explorer = db::list_rules(&conn).unwrap().into_iter().find(|r| r.pattern == "explorer.exe").unwrap();
         assert_eq!(explorer.category, Neutral);
         assert!(rules_changed_since(&conn, -1).unwrap().iter().all(|r| r.pattern != "explorer.exe"));
+    }
+
+    /// One key the cloud doesn't know makes it refuse the whole upload (this
+    /// happened with "climb" in 1.4: no setting synced any more).
+    #[test]
+    fn the_cloud_accepts_every_synced_setting() {
+        let schema = include_str!("../../supabase/schema.sql");
+        let list = schema.split("key text not null check (key in (").nth(1).unwrap().split("))").next().unwrap();
+        for key in SYNCED_SETTINGS {
+            assert!(list.contains(&format!("'{key}'")), "{key} is missing in supabase/schema.sql");
+        }
     }
 
     #[test]
