@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ArrowLeft, BookOpen, Circle, ShieldAlert, Unlock } from "lucide-react";
+import { FallNote } from "./components/Expedition";
 import { Button, Kbd } from "./components/ui";
 import { useAccent } from "./lib/theme";
 import { useNow } from "./lib/timer";
@@ -79,6 +80,7 @@ export default function OverlayApp() {
           <code className="rounded-[3px] border border-line-strong bg-panel px-1.5 py-0.5 font-mono text-[14px] text-[#e6edf7]">{block.target}</code>{" "}
           isn't on your focus list. Breaks never block.
         </p>
+        <FallNote since={block.shown_at} />
 
         <div className="mt-10 flex items-center gap-3">
           <Button variant="primary" size="lg" icon={ArrowLeft} onClick={() => resolve("returned")} autoFocus>

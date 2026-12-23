@@ -2,14 +2,14 @@
 // filling the page. `children` (the timer) float over the sky; how far up you
 // are sits over the foot of the mountain; the picker opens on top.
 
-import { lazy, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Check, Mountain as MountainIcon } from "lucide-react";
 import { Button } from "./ui";
-import { getSetting } from "../lib/settings";
-import { getRange, getSession } from "../lib/session";
-import { climbStats, focusSince, hoursMinutes, mountainById, MOUNTAINS, type Climb, type Mountain } from "../lib/mountains";
-import { useNow, type TimerState } from "../lib/timer";
+import { replay, type Climb, type ClimbEvent, type FocusSpan } from "../lib/climb";
+import { climbStats, hoursMinutes, mountainById, MOUNTAINS, type Mountain } from "../lib/mountains";
+import { useNow, useTimerState, type TimerState } from "../lib/timer";
 
 // three.js is big; load it only when the page shows.
 const Mountain3D = lazy(() => import("./Mountain3D"));
@@ -33,67 +33,75 @@ export const glassText = {
   "--hover": "rgba(255,255,255,0.08)",
 } as CSSProperties;
 
+/** How long a fall is announced. */
+const FALL_SHOWN_MS = 8_000;
+
 /**
- * The current climb and how far up it is: focus time since the climb started,
- * from finished sessions, the running session's finished phases, and the
- * running focus phase. Used by the homepage and the mini timer window.
+ * The current climb and how far up it is (lib/climb.ts), live: finished focus
+ * phases and falls from the database, plus the running focus phase. Used by
+ * the homepage, the mini timer window, the block screen and History.
  */
 export function useClimb(state: TimerState) {
-  const [climb, setClimb] = useState<Climb | null | undefined>(undefined); // undefined = loading
-  const [banked, setBanked] = useState(0); // finished focus time since the climb started
+  const [data, setData] = useState<{ events: ClimbEvent[]; spans: FocusSpan[]; phaseId: number | null }>();
+  const last = useRef<Climb | null>(null);
   const now = useNow(1000);
 
-  useEffect(() => {
-    getSetting<Climb>("climb").then((c) => setClimb(c ?? null));
-  }, []);
-
-  // Recount when the climb changes, a phase ends, or a session ends.
-  const sessionId = state?.session_id ?? null;
+  // Reload when a phase or session ends, and when Rust adds an event.
   const phaseId = state?.phase_id ?? null;
   useEffect(() => {
-    if (!climb) return;
-    const since = climb.since;
-    (async () => {
-      const finished = await getRange(since, Date.now()); // finished sessions only
-      let ms = focusSince(finished.phases, since);
-      if (sessionId !== null) {
-        const live = await getSession(sessionId);
-        ms += focusSince(live.phases.filter((p) => p.ended_at !== null), since);
-      }
-      setBanked(ms);
-    })();
-  }, [climb, sessionId, phaseId]);
+    let stale = false;
+    const load = () =>
+      invoke<{ events: ClimbEvent[]; spans: FocusSpan[] }>("get_climb").then((d) => {
+        if (!stale) setData({ ...d, phaseId });
+      });
+    load();
+    const unlisten = listen("climb-changed", load);
+    return () => {
+      stale = true;
+      unlisten.then((f) => f());
+    };
+  }, [phaseId]);
 
+  // Between a phase ending and the reload, keep the last answer (else the
+  // finished phase would be missing for a moment and the climber would drop).
+  if (data && data.phaseId === phaseId) {
+    const live = liveFocusMs(state, now);
+    const running = state && live > 0 && now > state.phase_started_at ? [{ from: state.phase_started_at, to: now, ms: live }] : [];
+    last.current = replay(data.events, [...data.spans, ...running]);
+  }
+  const climb = data ? last.current : undefined; // undefined = loading, null = no mountain yet
   const m = climb ? mountainById(climb.mountain) : null;
-  const liveMs = state && climb && state.phase_started_at >= climb.since ? liveFocusMs(state, now) : 0;
-  const saved = (m && climb?.progress?.[m.id]) || 0; // from earlier stints on this mountain
-  const focusMs = saved + banked + liveMs;
-  const stats = m ? climbStats(m, focusMs) : null;
-  /** Save a new climb state (a switch or a new expedition). */
-  const update = async (c: Climb) => {
-    await invoke("set_setting", { key: "climb", value: c });
-    setClimb(c);
-    setBanked(0);
+  const fall = climb?.lastFall;
+  return {
+    climb,
+    mountain: m,
+    stats: climb && m ? climbStats(m, climb.ms) : null,
+    /** Metres just lost, for a few seconds after a fall. */
+    fell: fall && fall.metres > 0 && now - fall.at < FALL_SHOWN_MS ? fall.metres : null,
   };
-  return { climb, mountain: m, stats, focusMs, update };
+}
+
+/** "−100 m" next to the altitude, for a few seconds after a fall. */
+function Fell({ metres }: { metres: number | null }) {
+  if (!metres) return null;
+  return (
+    <span role="status" className="ml-1.5 rounded-[3px] bg-[#b42318] px-1.5 py-0.5 font-semibold text-white">
+      −{metres} m
+    </span>
+  );
 }
 
 export function Expedition({ state, children }: { state: TimerState; children?: ReactNode }) {
-  const { climb, mountain: m, stats, focusMs, update } = useClimb(state);
+  const { climb, mountain: m, stats, fell } = useClimb(state);
   const [picking, setPicking] = useState(false);
   const [profile, setProfile] = useState<{ id: string; points: [number, number, number][] } | null>(null);
 
   if (climb === undefined) return <div className="h-full w-full bg-[#a9c6e2]" />;
   const summits = climb?.summits ?? [];
 
-  // Progress per mountain: the current one's so far (0 after its summit, so
-  // the next time starts at the bottom again); others as saved.
-  const progress = { ...(climb?.progress ?? {}), ...(m && stats ? { [m.id]: stats.done ? 0 : focusMs } : {}) };
-
   /** Switch mountains; the one you leave keeps its progress. */
   const choose = async (next: Mountain) => {
-    const reached = m && stats?.done ? [...summits, { mountain: m.id, at: Date.now() }] : summits;
-    await update({ mountain: next.id, since: Date.now(), summits: reached, progress });
+    await invoke("choose_mountain", { mountain: next.id });
     setPicking(false);
   };
 
@@ -114,6 +122,7 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
             <div className="mt-1 text-[34px] font-semibold leading-none tracking-tight">{m.name}</div>
             <div className="mt-2 font-mono text-[15px] tabular-nums">
               {stats.altitude.toLocaleString()} m <span className="opacity-55">/ {m.height.toLocaleString()} m</span>
+              <Fell metres={fell} />
             </div>
             <SummitBadges summits={summits} className="mt-3" />
           </div>
@@ -128,7 +137,7 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
               <div className="mt-2 truncate font-mono text-[12px] tabular-nums text-[#aab6c8]">
                 {stats.done
                   ? "Summit reached"
-                  : `${hoursMinutes(focusMs)} of ${m.hours} h · ${hoursMinutes(stats.remainingMs)} to the summit · from ${m.startName}`}
+                  : `${hoursMinutes(climb!.ms)} of ${m.hours} h · ${hoursMinutes(stats.remainingMs)} to the summit · from ${m.startName}`}
               </div>
             </div>
             <button
@@ -152,7 +161,7 @@ export function Expedition({ state, children }: { state: TimerState; children?: 
             title={!m ? "Choose your first expedition" : stats?.done ? `Summit of ${m.name} reached. Where next?` : "Choose an expedition"}
             current={m && !stats?.done ? m.id : null}
             summits={summits}
-            progress={progress}
+            progress={climb?.progress ?? {}}
             onPick={choose}
             onCancel={m ? () => setPicking(false) : undefined}
           />
@@ -214,7 +223,7 @@ export function SummitBadges({ summits, className = "" }: { summits: Climb["summ
 
 /** The mini timer window's view: the climber up close, with the altitude. */
 export function MiniClimb({ state }: { state: TimerState }) {
-  const { mountain: m, stats } = useClimb(state);
+  const { mountain: m, stats, fell } = useClimb(state);
   if (!m || !stats) return null;
   return (
     // pointer-events-none: the scene is part of the window's drag handle.
@@ -226,9 +235,22 @@ export function MiniClimb({ state }: { state: TimerState }) {
         <div className="text-[13px] font-semibold leading-tight">{m.name}</div>
         <div className="font-mono text-[11px] tabular-nums">
           {stats.altitude.toLocaleString()} m <span className="opacity-55">/ {m.height.toLocaleString()} m</span>
+          <Fell metres={fell} />
         </div>
       </div>
     </div>
+  );
+}
+
+/** On the block screen: what opening this just cost (nothing if it's the same slip again). */
+export function FallNote({ since }: { since: number }) {
+  const { climb, mountain: m, stats } = useClimb(useTimerState());
+  const fall = climb?.lastFall;
+  if (!m || !stats || !fall || fall.at < since || fall.metres === 0) return null;
+  return (
+    <p role="status" className="mt-3 text-[15px] text-danger">
+      Your climber fell {fall.metres} m on {m.name}, down to {stats.altitude.toLocaleString()} m.
+    </p>
   );
 }
 
@@ -248,7 +270,7 @@ function Picker(props: {
           <div className="label">Expedition</div>
           <div className="mt-1 text-[17px] font-medium">{props.title}</div>
           <p className="mt-1 text-[13px] text-muted">
-            One hour of focus is one hour of real climbing on the mountain's usual route. Switching keeps your progress on each mountain.
+            One hour of focus is one hour of real climbing on the mountain's usual route. Switching keeps your progress on each mountain. Opening something blocked during focus makes you fall.
           </p>
         </div>
         {props.onCancel && (

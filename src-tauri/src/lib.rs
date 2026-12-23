@@ -1,5 +1,6 @@
 mod blocker;
 mod classify;
+mod climb;
 mod db;
 mod export;
 mod guess;
@@ -383,7 +384,44 @@ fn blocker_step(app: &AppHandle) -> Option<OverlayAction> {
         shown_at: now,
         hwnd: fg.hwnd,
     });
+    drop(blocks); // note_fall locks it again
+    note_fall(app, blocker::TargetKind::App, &fg.app, session_id, now);
     Some(OverlayAction::Open(fg.hwnd))
+}
+
+/// A block screen appeared: the climber falls, unless it's the same slip again.
+/// Returns how many metres (at most: never below the start of the climb).
+/// Blocks for another PC's focus block don't count; the climb there isn't known here.
+pub(crate) fn note_fall(app: &AppHandle, kind: blocker::TargetKind, target: &str, session_id: i64, now: i64) -> Option<i64> {
+    if session_id == blocker::FROM_OTHER_PC {
+        return None;
+    }
+    let state = app.state::<AppState>();
+    let uid = sync::random_id().ok()?;
+    if !state.blocks.lock().unwrap().slip(kind, target, &uid, now) {
+        return None;
+    }
+    let metres = {
+        let conn = state.db.lock().unwrap();
+        let metres = climb::fall_metres(&conn).ok()??; // no mountain chosen: nothing to fall from
+        if let Err(e) = climb::fall(&conn, &uid, now) {
+            eprintln!("climb: couldn't save a fall: {e}");
+            return None;
+        }
+        metres
+    };
+    let _ = app.emit("climb-changed", ());
+    Some(metres)
+}
+
+/// The target was tagged Learning / Neutral: take its fall back.
+pub(crate) fn undo_fall(app: &AppHandle, kind: blocker::TargetKind, target: &str) {
+    let state = app.state::<AppState>();
+    let Some(uid) = state.blocks.lock().unwrap().take_fall(kind, target) else { return };
+    if let Err(e) = climb::undo(&state.db.lock().unwrap(), &uid, now_ms()) {
+        eprintln!("climb: couldn't take a fall back: {e}");
+    }
+    let _ = app.emit("climb-changed", ());
 }
 
 /// Show the full-screen overlay on the monitor of the blocked window. The window
@@ -706,24 +744,9 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
         "notion_config" => value.is_none_or(|v| {
             v.is_null() || (v.is_object() && v.get("dataSourceId").and_then(|x| x.as_str()).is_some_and(|s| s.len() <= 64) && v.to_string().len() <= 4_000)
         }),
-        // The mountain being climbed (src/lib/mountains.ts Climb).
-        "climb" => value.is_none_or(valid_climb),
         _ => return Err(format!("unknown setting: {key}")),
     };
     if valid { Ok(()) } else { Err(format!("invalid value for setting {key}")) }
-}
-
-/// `{ mountain, since, summits: [{ mountain, at }], progress?: { id: ms } }`, small.
-fn valid_climb(v: &serde_json::Value) -> bool {
-    let id_ok = |v: &serde_json::Value| v.get("mountain").and_then(|m| m.as_str()).is_some_and(|s| !s.is_empty() && s.len() <= 40);
-    let time_ok = |v: &serde_json::Value, key: &str| v.get(key).and_then(|t| t.as_i64()).is_some_and(|t| t >= 0);
-    id_ok(v)
-        && time_ok(v, "since")
-        && v.get("summits").and_then(|s| s.as_array()).is_some_and(|list| list.len() <= 1_000 && list.iter().all(|s| id_ok(s) && time_ok(s, "at")))
-        // Optional: saved focus ms per mountain id.
-        && v.get("progress").is_none_or(|p| {
-            p.as_object().is_some_and(|o| o.len() <= 100 && o.iter().all(|(k, ms)| k.len() <= 40 && ms.as_f64().is_some_and(|x| x >= 0.0)))
-        })
 }
 
 /// The focus-score constants (src/lib/score.ts `ScoreConfig`), within sane ranges.
@@ -793,6 +816,20 @@ fn apply_theme(app: &AppHandle, theme: Option<&str>) {
         Some("dark") => Some(tauri::Theme::Dark),
         _ => None,
     });
+}
+
+// ---------- expedition (climb.rs) ----------
+
+/// Everything src/lib/climb.ts needs to work out where the climber is.
+#[tauri::command]
+fn get_climb(state: State<AppState>) -> Result<climb::ClimbData, String> {
+    climb::load(&state.db.lock().unwrap()).map_err(to_err)
+}
+
+#[tauri::command]
+fn choose_mountain(app: AppHandle, mountain: String) -> Result<(), String> {
+    climb::start(&app.state::<AppState>().db.lock().unwrap(), &mountain, now_ms())?;
+    app.emit("climb-changed", ()).map_err(to_err)
 }
 
 // ---------- rules ----------
@@ -874,6 +911,7 @@ fn tag_block(app: AppHandle, category: String) -> Result<(), String> {
         state.blocks.lock().unwrap().app = Some(pending); // keep the overlay up
         return Err(e);
     }
+    undo_fall(&app, blocker::TargetKind::App, &pending.target);
     close_overlay(&app);
     Ok(())
 }
@@ -1376,6 +1414,8 @@ pub fn run() {
             delete_rule,
             classify_target,
             list_unclassified,
+            get_climb,
+            choose_mountain,
             get_active_block,
             resolve_block,
             tag_block,
@@ -1469,19 +1509,6 @@ mod tests {
         assert!(check_icon_size(32, 600, 32 * 600 * 4).is_err(), "too tall");
         // Would wrap to 0 in u32 arithmetic (65536 * 16384 * 4 = 2^32).
         assert!(check_icon_size(65_536, 16_384, 0).is_err());
-    }
-
-    #[test]
-    fn climb_setting_is_checked() {
-        let ok = json!({ "mountain": "matterhorn", "since": 1_700_000_000_000i64, "summits": [{ "mountain": "fuji", "at": 1i64 }] });
-        assert!(check_setting("climb", Some(&ok)).is_ok());
-        assert!(check_setting("climb", Some(&json!({ "mountain": "", "since": 1, "summits": [] }))).is_err());
-        assert!(check_setting("climb", Some(&json!({ "mountain": "fuji", "since": -1, "summits": [] }))).is_err());
-        assert!(check_setting("climb", Some(&json!({ "mountain": "fuji", "since": 1, "summits": [{ "at": 1 }] }))).is_err());
-        assert!(check_setting("climb", Some(&json!("fuji"))).is_err());
-        let with_progress = json!({ "mountain": "k2", "since": 5, "summits": [], "progress": { "fuji": 3_600_000.0, "k2": 0 } });
-        assert!(check_setting("climb", Some(&with_progress)).is_ok());
-        assert!(check_setting("climb", Some(&json!({ "mountain": "k2", "since": 5, "summits": [], "progress": { "fuji": -1 } }))).is_err());
     }
 
     #[test]

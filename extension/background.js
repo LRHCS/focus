@@ -40,19 +40,20 @@ async function report() {
     });
     await setConnected(res.ok);
     if (res.ok && tab?.id !== undefined) {
-      const { block } = await res.json();
-      if (block) await showBlockPage(tab, body.domain);
+      const { block, fall } = await res.json();
+      if (block) await showBlockPage(tab, body.domain, fall);
     }
   } catch {
     await setConnected(false); // app not running
   }
 }
 
-/** Replace the tab with the extension's block page (keeps the URL for "Override"). */
-async function showBlockPage(tab, domain) {
+/** Replace the tab with the extension's block page (keeps the URL for "Override"). `fall`: metres the climber loses. */
+async function showBlockPage(tab, domain, fall) {
   const page = new URL(chrome.runtime.getURL("block.html"));
   page.searchParams.set("domain", domain);
   page.searchParams.set("url", tab.url);
+  if (fall) page.searchParams.set("fall", fall);
   await chrome.tabs.update(tab.id, { url: page.toString() });
 }
 

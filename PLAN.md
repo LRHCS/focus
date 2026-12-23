@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-23): 1.4.1 is released (milestones 1–11 as changed below, and 14). **Milestones 15–17 are planned and wait for approval.**
+Status (2026-12-23): 1.4.1 is released (milestones 1–11 as changed below, and 14). Milestones 15–17 are approved. **15 is built and waits for your test and merge**; 16 is next.
 
 ---
 

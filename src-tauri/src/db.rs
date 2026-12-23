@@ -201,6 +201,30 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (kind, pattern)
     );
     "#,
+    // 6: the expedition as a list of events (climb.rs). Fills it from the old
+    //    `climb` setting: summits, saved progress, then the current mountain.
+    //    The old setting stays in the table, unused.
+    r#"
+    CREATE TABLE climb_events (
+        uid       TEXT PRIMARY KEY,
+        at        INTEGER NOT NULL,
+        kind      TEXT NOT NULL CHECK (kind IN ('start', 'fall', 'undo', 'old_summit', 'old_progress')),
+        mountain  TEXT,
+        ms        REAL,
+        ref       TEXT
+    );
+    CREATE TEMP TABLE old AS
+        SELECT value AS climb FROM settings WHERE key = 'climb' AND json_valid(value) AND json_type(value) = 'object';
+    INSERT INTO climb_events (uid, at, kind, mountain)
+        SELECT DISTINCT 'old_summit:' || (s.value ->> 'mountain') || ':' || (s.value ->> 'at'), s.value ->> 'at', 'old_summit', s.value ->> 'mountain'
+        FROM old, json_each(old.climb, '$.summits') s;
+    INSERT INTO climb_events (uid, at, kind, mountain, ms)
+        SELECT lower(hex(randomblob(16))), old.climb ->> 'since', 'old_progress', p.key, p.value
+        FROM old, json_each(old.climb, '$.progress') p;
+    INSERT INTO climb_events (uid, at, kind, mountain)
+        SELECT lower(hex(randomblob(16))), climb ->> 'since', 'start', climb ->> 'mountain' FROM old;
+    DROP TABLE old;
+    "#,
 ];
 
 /// "Now" in Unix ms, inside SQL (for change times of rules and settings).
@@ -914,8 +938,29 @@ mod tests {
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
         assert_eq!(
             table_names(&conn).unwrap(),
-            ["block_events", "deleted_rules", "events", "phases", "rules", "session_tasks", "settings", "study_sessions", "tasks"]
+            ["block_events", "climb_events", "deleted_rules", "events", "phases", "rules", "session_tasks", "settings", "study_sessions", "tasks"]
         );
+    }
+
+    #[test]
+    fn migration_6_carries_the_climb_over() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..5] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 5).unwrap();
+        let climb = serde_json::json!({ "mountain": "k2", "since": 50, "summits": [{ "mountain": "table", "at": 7 }], "progress": { "k2": 1.5, "fuji": 0 } });
+        set_setting(&conn, "climb", &climb).unwrap();
+        migrate(&mut conn).unwrap();
+        let mut got: Vec<_> = crate::climb::load(&conn).unwrap().events.into_iter().map(|e| (e.at, e.kind, e.mountain.unwrap(), e.ms)).collect();
+        got.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let row = |at, kind: &str, mountain: &str, ms| (at, kind.to_string(), mountain.to_string(), ms);
+        assert_eq!(got, [
+            row(7, "old_summit", "table", None),
+            row(50, "old_progress", "fuji", Some(0.0)),
+            row(50, "old_progress", "k2", Some(1.5)),
+            row(50, "start", "k2", None),
+        ]);
     }
 
     fn task(page: &str, title: &str) -> TaskInput {

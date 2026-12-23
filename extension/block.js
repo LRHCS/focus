@@ -12,6 +12,13 @@ const original = params.get("url") ?? "";
 const shownAt = Date.now();
 
 document.getElementById("domain").textContent = domain;
+// "Up to": the climber never falls below the start of the climb.
+const fall = Number(params.get("fall"));
+if (fall > 0) {
+  const line = document.getElementById("fall");
+  line.textContent = `Your climber slips up to ${fall} m down the mountain.`;
+  line.hidden = false;
+}
 const overrideBtn = document.getElementById("override");
 const label = document.getElementById("override-label");
 const drain = document.getElementById("drain");

@@ -296,14 +296,19 @@ pub fn apply_setting(conn: &Connection, s: &SyncedSetting) -> rusqlite::Result<b
     Ok(n > 0)
 }
 
+/// 32 random hex digits.
+pub fn random_id() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// This PC's id for sync, made once (random, 32 hex digits).
 pub fn device_id(conn: &Connection) -> Result<String, String> {
     if let Some(id) = db::get_setting(conn, "device_id").map_err(|e| e.to_string())?.and_then(|v| v.as_str().map(String::from)) {
         return Ok(id);
     }
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let id = random_id()?;
     // Not through db::set_setting: the id must not look like a change to sync.
     conn.execute("INSERT INTO settings (key, value) VALUES ('device_id', ?1)", [serde_json::json!(id).to_string()])
         .map_err(|e| e.to_string())?;
