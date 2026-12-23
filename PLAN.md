@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-23): 1.4.1 is released (milestones 1–11 as changed below, and 14). Milestones 15–17 are approved. **15 is built and waits for your test and merge**; 16 is next.
+Status (2026-12-23): 1.4.1 is released (milestones 1–11 as changed below, and 14). Milestones 15–17 are approved. **15 and 16 are built and wait for your test and merge** (16 needs `supabase/schema.sql` run again); 17 is next.
 
 ---
 
@@ -276,12 +276,13 @@ Who uses this in the next 2 weeks? You, daily, on two PCs.
 - **Feedback:** the climber slides down, and the block screen and mini window show "−100 m".
 - **Turning:** drag sideways to turn, up / down to tilt a little; no zoom. The view stays where you leave it; double-click returns to the climber. Not in the mini window, where dragging moves the window.
 - **Merging the climbs you have now:** all summits are kept (the same summit on both PCs counts once), each mountain keeps its higher progress, and the most recently chosen mountain is the current one.
+- **A PC that syncs for the first time** (while another one's climb is in the cloud) adds only what it has more of, then uses the shared list (`joinClimbs`).
 - **Focusing on two PCs at once** counts once towards the climb.
 - **Shared session:** any PC can pause, skip, start the next focus or end it, for all of them. It appears once in History, scored by the PC you used most. If both start at the same moment, the earlier start wins. If a PC goes offline, its timer carries on.
 - **Joining:** the mini window opens on the joining PC. Its main window isn't touched. The setting is per PC, needs sign-in, and starts on where "block on this PC while another one focuses" is on, otherwise off. That older option stays for PCs that shouldn't join.
 
 ### How it works
-- **The climb becomes a list of events** (mountain chosen, summit, fall), only ever added to. The height is worked out from the events and the focus phases, so two PCs that were offline merge without overwriting each other. SQLite migration 6 `climb_events`; Supabase table `climb_events`. M15 builds it locally, M16 syncs it.
+- **The climb becomes a list of events** (mountain chosen, summit, fall), only ever added to. The height is worked out from the events and the focus phases, so two PCs that were offline merge without overwriting each other. SQLite migrations 6 and 7 `climb_events`; Supabase table `climb_events`. M15 builds it locally, M16 syncs it.
 - **One row per account, `live_session`,** holds the shared timer: phase, end time, paused, lengths, label, and a version number so two clicks at once can't overwrite each other.
 - **Efficient:** Supabase Realtime pushes changes over one open connection. A PC writes only when you click something; phase switches happen locally from the end time. A check every 60 s catches anything missed while offline. This replaces today's check every 20 s.
 - **What newly leaves the PC:** mountain, summits, the time and height of each fall (not the app or site), and the running session's timer and label. Only you can read it (row-level security).

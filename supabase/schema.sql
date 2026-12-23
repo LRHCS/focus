@@ -1,11 +1,12 @@
--- Focus Social: device sync. Your sessions, tasks, rules and some settings
--- follow you to every PC you sign in on.
+-- Focus Social: device sync. Your sessions, tasks, rules, expedition and some
+-- settings follow you to every PC you sign in on.
 -- Run once in Supabase → SQL Editor. Safe to re-run: it only creates what's missing.
 -- (Coming from the friends / study rooms version? Run cleanup-friends.sql too.)
 --
 -- What leaves the PC: finished sessions (phases, blocked attempts, tasks, label
 -- and score), rules, the look / timer / score settings and which Notion
--- database holds your tasks. NOT the event log (which apps, sites and window
+-- database holds your tasks, and the expedition (mountains chosen, summits, when
+-- the climber fell, but not over which app or site). NOT the event log (which apps, sites and window
 -- titles you used), the Notion secret, the hotkey.
 -- Who can read it: only you (row-level security: user_id = auth.uid()).
 
@@ -95,6 +96,34 @@ drop trigger if exists sync_settings_update on public.sync_settings;
 create trigger sync_settings_update before update on public.sync_settings
   for each row execute function public.keep_newer();
 
+-- ---------- expedition ----------
+-- What happened on the climb (src/lib/climb.ts); every PC works out the height
+-- from these. Rows are only ever added: there's no policy to change or delete
+-- one, so two PCs can't overwrite each other.
+create table if not exists public.climb_events (
+  user_id uuid not null references auth.users on delete cascade,
+  uid text not null check (uid ~ '^[A-Za-z0-9_:-]{1,100}$'),
+  at bigint not null check (at >= 0),
+  kind text not null check (kind in ('start', 'fall', 'undo', 'old_summit', 'old_progress')),
+  mountain text check (char_length(mountain) <= 100),
+  ms double precision check (ms between 0 and 1e9),
+  ref text check (char_length(ref) <= 100),
+  synced_at timestamptz not null default now(),
+  primary key (user_id, uid)
+);
+create index if not exists climb_events_pull on public.climb_events (user_id, synced_at);
+alter table public.climb_events enable row level security;
+grant select, insert on public.climb_events to authenticated;
+drop policy if exists "climb_events: read own" on public.climb_events;
+create policy "climb_events: read own" on public.climb_events for select to authenticated
+  using (user_id = auth.uid());
+drop policy if exists "climb_events: add own" on public.climb_events;
+create policy "climb_events: add own" on public.climb_events for insert to authenticated
+  with check (user_id = auth.uid());
+drop trigger if exists climb_events_touch on public.climb_events;
+create trigger climb_events_touch before insert on public.climb_events
+  for each row execute function public.touch_synced_at();
+
 -- ---------- devices ----------
 -- Each PC says whether it's in a focus block right now (and until when), so
 -- your other PCs can block distractions too if you turned that on there.
@@ -112,3 +141,16 @@ create policy "device_status: own" on public.device_status for all to authentica
 drop trigger if exists device_status_touch on public.device_status;
 create trigger device_status_touch before insert or update on public.device_status
   for each row execute function public.touch_synced_at();
+
+-- ---------- live updates ----------
+-- Tell your other PCs at once when one of these gets a new row (Supabase
+-- Realtime; row-level security applies there too).
+do $$
+declare t text;
+begin
+  foreach t in array array['climb_events', 'sync_sessions'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;

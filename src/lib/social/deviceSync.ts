@@ -1,17 +1,20 @@
 /**
  * Device sync (when signed in), the cloud side (the database side is
- * src-tauri/src/sync.rs). Runs every minute while you're signed in:
+ * src-tauri/src/sync.rs). Runs while you're signed in: when another PC adds
+ * something (onRemoteChange), and every minute in case that got lost:
  *
  * 1. Upload this PC's finished sessions (no event log; the score goes along).
  * 2. Download sessions from your other PCs.
  * 3. Upload rule and setting changes made here.
  * 4. Download rule and setting changes; the newer change wins.
+ * 5. Download and upload what happened on the expedition (syncClimb).
  *
  * Downloads ask for rows written since the last download (`synced_at`, set by
  * the server). Getting a row twice is harmless: saving it again changes nothing.
  * Tables: supabase/schema.sql.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { joinClimbs, type ClimbEvent, type FocusSpan } from "../climb";
 import { getSession, type SessionDetail } from "../session";
 import { remoteScore, withDefaults, type ScoreConfig } from "../score";
 import { getSetting } from "../settings";
@@ -136,6 +139,58 @@ async function downloadChanges(user: string) {
   pulled.set(nextFrom([...rules, ...settings], from));
 }
 
+// ---------- expedition ----------
+// Events are only ever added, so both sides just hand over what the other
+// doesn't have. Only the first sync needs care: both PCs already have a climb.
+
+async function climbStep(user: string) {
+  const pulled = mark(user, "climb");
+  const start = "1970-01-01T00:00:00Z";
+  const { joined, unsent } = await invoke<{ joined: boolean; unsent: ClimbEvent[] }>("sync_climb_state");
+  const from = (joined && pulled.get()) || start;
+  const rows = await since<ClimbEvent & { synced_at: string }>("climb_events", "uid,at,kind,mountain,ms,ref", from);
+  const cloud: ClimbEvent[] = rows.map(({ synced_at: _, ...e }) => e);
+  if (!joined && cloud.length > 0 && unsent.length > 0) {
+    const { events, spans } = await invoke<{ events: ClimbEvent[]; spans: FocusSpan[] }>("get_climb");
+    await invoke("sync_climb_join", { cloud, extra: joinClimbs(events, cloud, spans, Date.now()) });
+  } else if (cloud.length > 0) {
+    await invoke("sync_climb_import", { events: cloud });
+  }
+  pulled.set(nextFrom(rows, from));
+
+  const { unsent: mine } = await invoke<{ unsent: ClimbEvent[] }>("sync_climb_state");
+  for (let i = 0; i < mine.length; i += PAGE) {
+    const page = mine.slice(i, i + PAGE);
+    const add = page.map((e) => ({ user_id: user, ...e }));
+    await run(supabase.from("climb_events").upsert(add, { onConflict: "user_id,uid", ignoreDuplicates: true }));
+    await invoke("sync_climb_sent", { uids: page.map((e) => e.uid) });
+  }
+}
+
+let climbQueue = Promise.resolve();
+
+/** Sync the expedition. One at a time: two first syncs at once would both join. */
+export function syncClimb(user: string): Promise<void> {
+  const next = climbQueue.then(() => climbStep(user));
+  climbQueue = next.catch(() => {});
+  return next;
+}
+
+/** Calls back when one of your PCs adds to the climb or uploads a session, and once connected. Returns how to stop. */
+export function onRemoteChange(user: string, climb: () => void, all: () => void): () => void {
+  const added = (table: string) => ({ event: "INSERT" as const, schema: "public", table, filter: `user_id=eq.${user}` });
+  const channel = supabase
+    .channel("sync")
+    .on("postgres_changes", added("climb_events"), climb)
+    .on("postgres_changes", added("sync_sessions"), all)
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") all(); // also after a dropped connection: catch up
+    });
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
+
 // ---------- block on my other PCs ----------
 // Each PC writes whether it's in a focus block (device_status.focus_until). A PC
 // with "block on my other PCs" on reads the others' and blocks distractions
@@ -161,10 +216,14 @@ export async function otherPcFocusUntil(): Promise<number | null> {
 }
 
 let running = false;
+let again = false;
 
-/** One full sync. Skipped if one is already running. */
+/** One full sync. If one is already running, it runs once more afterwards. */
 export async function syncNow(user: string): Promise<void> {
-  if (running) return;
+  if (running) {
+    again = true;
+    return;
+  }
   running = true;
   try {
     const device = await invoke<string>("sync_device_id");
@@ -172,12 +231,17 @@ export async function syncNow(user: string): Promise<void> {
     await downloadSessions(user, device);
     await uploadChanges(user);
     await downloadChanges(user);
+    await syncClimb(user);
     localStorage.setItem("focus.sync.status", JSON.stringify({ at: Date.now(), error: null }));
   } catch (e) {
     markSyncFailed(String(e));
     throw e;
   } finally {
     running = false;
+  }
+  if (again) {
+    again = false;
+    await syncNow(user);
   }
 }
 
