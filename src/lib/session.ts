@@ -14,6 +14,9 @@ export type SessionRow = {
   origin: string | null;
   /** That session's score, computed there (its event log stays there). */
   remote_score: RemoteScore | null;
+  /** The same on every PC that was in the session (live.ts), and how long this one was used. */
+  shared_id: string | null;
+  used_ms: number;
 };
 export type PhaseRow = {
   id: number;

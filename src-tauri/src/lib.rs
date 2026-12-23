@@ -5,6 +5,7 @@ mod db;
 mod export;
 mod guess;
 mod icon_file;
+mod live;
 mod notion;
 mod server;
 mod sync;
@@ -14,6 +15,7 @@ mod update;
 mod win;
 
 use rusqlite::Connection;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{
@@ -77,6 +79,8 @@ struct AppState {
     /// Signed in: until when another of your PCs is in a focus block, if
     /// "block on my other PCs" is on here (set by the app, `set_other_pc_focus`).
     other_pc_focus: Mutex<Option<i64>>,
+    /// Quit was clicked: don't join your other PCs' session any more.
+    quitting: AtomicBool,
     /// The newer version the last update check found; only that one can be installed.
     offered_update: Mutex<Option<String>>,
 }
@@ -700,11 +704,11 @@ async fn end_session(app: AppHandle) -> Result<(), String> {
     end_session_now(&app)
 }
 
-/// Also used by the tray's Quit item (which can't await an async command).
-fn end_session_now(app: &AppHandle) -> Result<(), String> {
+/// End or leave the session (`end` = Timer::end or Timer::leave). Returns its id.
+fn finish_session(app: &AppHandle, end: fn(&mut Timer, &Connection, i64) -> rusqlite::Result<Option<i64>>) -> Result<Option<i64>, String> {
     let mut ended = None;
     with_timer(app, |t, conn, now| {
-        ended = t.end(conn, now)?;
+        ended = end(t, conn, now)?;
         if let Some(id) = ended {
             db::end_session_task(conn, id, now, false)?;
         }
@@ -712,7 +716,68 @@ fn end_session_now(app: &AppHandle) -> Result<(), String> {
     })?;
     close_mini(app);
     backup_db(&app.state::<AppState>()); // after each session, so a day's work is safe
-    if let Some(id) = ended {
+    Ok(ended)
+}
+
+/// Quit from the tray: a running session ends cleanly, so its time is saved.
+fn quit_app(app: &AppHandle) {
+    app.state::<AppState>().quitting.store(true, Ordering::Relaxed);
+    if !matches!(finish_session(app, Timer::leave), Ok(Some(_))) {
+        return app.exit(0);
+    }
+    // Out of sight, the app gets 2 s to tell your other PCs (src/lib/social/liveSession.ts).
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        app.exit(0);
+    });
+}
+
+#[derive(serde::Serialize)]
+struct LiveState {
+    live: Option<live::Live>,
+    clicks: u64,
+}
+
+/// The session here, for your other PCs (src/lib/social/liveSession.ts).
+#[tauri::command]
+fn live_state(state: State<AppState>) -> Result<LiveState, String> {
+    let timer = state.timer.lock().unwrap();
+    let live = timer.live(&state.db.lock().unwrap()).map_err(to_err)?;
+    Ok(LiveState { live, clicks: timer.clicks() })
+}
+
+/// Do what your other PCs' session says: join it, pause, go on, or end.
+/// Joining opens the mini window; the main window stays as it is.
+#[tauri::command]
+async fn live_follow(app: AppHandle, live: live::Live) -> Result<(), String> {
+    live.check(now_ms())?;
+    if app.state::<AppState>().quitting.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let mut was_running = false;
+    with_timer(&app, |t, conn, now| {
+        was_running = t.is_running();
+        let id = t.follow(conn, now, &live)?;
+        if let Some(at) = live.ended_at {
+            db::end_session_task(conn, id, at, false)?;
+        }
+        Ok(())
+    })?;
+    if live.ended_at.is_some() {
+        close_mini(&app);
+        backup_db(&app.state::<AppState>());
+    } else if !was_running {
+        open_mini(&app).map_err(to_err)?;
+    }
+    Ok(())
+}
+
+fn end_session_now(app: &AppHandle) -> Result<(), String> {
+    if let Some(id) = finish_session(app, Timer::end)? {
         show_main(app);
         let _ = app.emit("session-ended", id); // main window opens the report
     }
@@ -725,7 +790,7 @@ fn end_session_now(app: &AppHandle) -> Result<(), String> {
 fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), String> {
     let int_in = |lo: i64, hi: i64| value.is_none_or(|v| v.as_i64().is_some_and(|n| (lo..=hi).contains(&n)));
     let valid = match key {
-        "store_titles" | "sound" | "block_with_other_pcs" | "mini_climb" => value.is_none_or(|v| v.is_boolean()),
+        "store_titles" | "sound" | "block_with_other_pcs" | "join_other_pcs" | "mini_climb" => value.is_none_or(|v| v.is_boolean()),
         "idle_minutes" => int_in(1, 30),
         "default_focus_min" => int_in(1, 180),
         "default_break_min" => int_in(1, 60),
@@ -1343,6 +1408,7 @@ pub fn run() {
                 data_dir: dir.clone(),
                 icon_path: Mutex::new(None),
                 other_pc_focus: Mutex::new(None),
+                quitting: AtomicBool::new(false),
                 offered_update: Mutex::new(None),
             });
             backup_db(&app.state::<AppState>());
@@ -1366,11 +1432,7 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_main(app),
                     "start" => start_from_tray(app),
-                    "quit" => {
-                        // End a running session cleanly so its time is saved.
-                        let _ = end_session_now(app);
-                        app.exit(0);
-                    }
+                    "quit" => quit_app(app),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -1460,6 +1522,8 @@ pub fn run() {
             sync_local_changes,
             sync_apply,
             set_other_pc_focus,
+            live_state,
+            live_follow,
             check_update,
             install_update,
             get_range,

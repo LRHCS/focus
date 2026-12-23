@@ -229,6 +229,14 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE climb_events ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 8: sessions shared between your PCs (live.rs). Each PC has its own copy,
+    //    with the same `shared_id`. `used_ms` = how long that PC was used during
+    //    it; History shows the copy with the most.
+    r#"
+    ALTER TABLE study_sessions ADD COLUMN shared_id TEXT;
+    ALTER TABLE study_sessions ADD COLUMN used_ms INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX study_sessions_shared ON study_sessions(shared_id);
+    "#,
 ];
 
 /// "Now" in Unix ms, inside SQL (for change times of rules and settings).
@@ -309,7 +317,8 @@ pub fn insert_session(
     task_label: Option<&str>,
 ) -> rusqlite::Result<i64> {
     conn.execute(
-        "INSERT INTO study_sessions (started_at, focus_min, break_min, task_label) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO study_sessions (started_at, focus_min, break_min, task_label, shared_id)
+         VALUES (?1, ?2, ?3, ?4, lower(hex(randomblob(16))))",
         params![started_at, focus_min, break_min, task_label],
     )?;
     Ok(conn.last_insert_rowid())
@@ -321,9 +330,16 @@ pub fn set_session_label(conn: &Connection, id: i64, label: &str) -> rusqlite::R
 }
 
 pub fn end_session(conn: &Connection, id: i64, ended_at: i64) -> rusqlite::Result<()> {
-    conn.execute("UPDATE study_sessions SET ended_at = ?2 WHERE id = ?1", params![id, ended_at])?;
+    conn.execute(
+        &format!("UPDATE study_sessions SET ended_at = ?2, used_ms = {USED_MS} WHERE id = ?1"),
+        params![id, ended_at],
+    )?;
     Ok(())
 }
+
+/// How long this PC was used during a session (everything but idle), inside SQL.
+const USED_MS: &str = "(SELECT COALESCE(SUM(e.ended_at - e.started_at), 0) FROM events e
+                        WHERE e.session_id = study_sessions.id AND e.category != 'idle')";
 
 pub fn insert_phase(conn: &Connection, session_id: i64, kind: &str, started_at: i64) -> rusqlite::Result<i64> {
     conn.execute(
@@ -345,17 +361,18 @@ pub fn close_phase(conn: &Connection, id: i64, ended_at: i64, paused_ms: i64, co
 /// the last moment we have evidence for: the latest tracked event in that phase
 /// (from milestone 3 on), otherwise the phase's own start, so no time is invented.
 pub fn close_dangling(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
+    conn.execute_batch(&format!(
         "UPDATE phases SET ended_at = COALESCE(
              (SELECT MAX(e.ended_at) FROM events e WHERE e.phase_id = phases.id), started_at)
          WHERE ended_at IS NULL;
          UPDATE study_sessions SET ended_at = COALESCE(
-             (SELECT MAX(p.ended_at) FROM phases p WHERE p.session_id = study_sessions.id), started_at)
+             (SELECT MAX(p.ended_at) FROM phases p WHERE p.session_id = study_sessions.id), started_at),
+             used_ms = {USED_MS}
          WHERE ended_at IS NULL;
          UPDATE session_tasks SET ended_at = MAX(started_at,
              (SELECT s.ended_at FROM study_sessions s WHERE s.id = session_tasks.session_id))
-         WHERE ended_at IS NULL;",
-    )
+         WHERE ended_at IS NULL;"
+    ))
 }
 
 // ---------- events (activity tracking) ----------
@@ -674,6 +691,9 @@ pub struct SessionRow {
     pub origin: Option<String>,
     /// That session's score, computed there (src/lib/score.ts RemoteScore).
     pub remote_score: Option<serde_json::Value>,
+    /// The same on every PC that was in the session, and how long this one was used (migration 8).
+    pub shared_id: Option<String>,
+    pub used_ms: i64,
 }
 
 #[derive(Serialize)]
@@ -708,7 +728,8 @@ pub struct RangeData {
 
 fn load_sessions(conn: &Connection, where_sql: &str, params: impl rusqlite::Params) -> rusqlite::Result<Vec<SessionRow>> {
     let sql = format!(
-        "SELECT id, started_at, ended_at, focus_min, break_min, task_label, origin, remote_score FROM study_sessions
+        "SELECT id, started_at, ended_at, focus_min, break_min, task_label, origin, remote_score, shared_id, used_ms
+         FROM study_sessions
          WHERE {where_sql} ORDER BY started_at"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -722,6 +743,8 @@ fn load_sessions(conn: &Connection, where_sql: &str, params: impl rusqlite::Para
             task_label: r.get(5)?,
             origin: r.get(6)?,
             remote_score: r.get::<_, Option<String>>(7)?.and_then(|s| serde_json::from_str(&s).ok()),
+            shared_id: r.get(8)?,
+            used_ms: r.get(9)?,
         })
     })?;
     rows.collect()
@@ -766,8 +789,16 @@ pub fn get_session(conn: &Connection, id: i64) -> rusqlite::Result<SessionDetail
 
 /// All finished sessions that *started* in [from, to) (Unix ms), with their
 /// phases, events and blocks. A session belongs to the day it started on.
+/// One that ran on several PCs is there once: the copy of the PC you used most.
 pub fn get_range(conn: &Connection, from: i64, to: i64) -> rusqlite::Result<RangeData> {
-    let sessions = load_sessions(conn, "started_at >= ?1 AND started_at < ?2 AND ended_at IS NOT NULL", [from, to])?;
+    let sessions = load_sessions(
+        conn,
+        "started_at >= ?1 AND started_at < ?2 AND ended_at IS NOT NULL
+         AND (shared_id IS NULL OR id = (
+             SELECT s.id FROM study_sessions s WHERE s.shared_id = study_sessions.shared_id AND s.ended_at IS NOT NULL
+             ORDER BY s.used_ms DESC, s.origin IS NULL DESC, s.id LIMIT 1))",
+        [from, to],
+    )?;
     let ids: Vec<i64> = sessions.iter().map(|s| s.id).collect();
     Ok(RangeData {
         phases: load_phases(conn, &ids)?,
@@ -884,11 +915,16 @@ pub fn get_queue(conn: &Connection, session_id: i64) -> rusqlite::Result<Vec<Tas
     Ok(ids.into_iter().filter_map(|id| get_task(conn, id).ok()).collect())
 }
 
+/// The tasks worked on in these sessions. For one that ran on several PCs, those
+/// from every PC (GROUP BY: a copy from another PC can include this PC's tasks).
 fn load_session_tasks(conn: &Connection, session_ids: &[i64]) -> rusqlite::Result<Vec<SessionTaskRow>> {
     let sql = format!(
-        "SELECT st.id, st.session_id, st.task_id, t.notion_page_id, t.title, st.started_at, st.ended_at, st.completed
-         FROM session_tasks st JOIN tasks t ON t.id = st.task_id
-         WHERE st.session_id IN ({}) ORDER BY st.started_at, st.id",
+        "SELECT MIN(st.id), s.id, st.task_id, t.notion_page_id, t.title, st.started_at, st.ended_at, st.completed
+         FROM study_sessions s
+         JOIN study_sessions same ON same.id = s.id OR same.shared_id = s.shared_id
+         JOIN session_tasks st ON st.session_id = same.id
+         JOIN tasks t ON t.id = st.task_id
+         WHERE s.id IN ({}) GROUP BY s.id, st.task_id, st.started_at ORDER BY st.started_at, st.id",
         id_list(session_ids)
     );
     let mut stmt = conn.prepare(&sql)?;

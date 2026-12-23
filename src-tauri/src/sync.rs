@@ -46,6 +46,11 @@ pub struct SyncedSession {
     pub tasks: Vec<SyncedTask>,
     /// Computed by the app (src/lib/score.ts RemoteScore); stored as is.
     pub score: serde_json::Value,
+    /// See migration 8 in db.rs. Missing in sessions from before it.
+    #[serde(default)]
+    pub shared_id: Option<String>,
+    #[serde(default)]
+    pub used_ms: i64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -107,9 +112,9 @@ pub fn import_session(conn: &mut Connection, origin: &str, s: &SyncedSession) ->
             tx.execute("DELETE FROM study_sessions WHERE id = ?1", [old])?;
         }
         let session: i64 = tx.query_row(
-            "INSERT INTO study_sessions (started_at, ended_at, focus_min, break_min, task_label, origin, remote_score)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
-            params![s.started_at, s.ended_at, s.focus_min, s.break_min, s.task_label, origin, score],
+            "INSERT INTO study_sessions (started_at, ended_at, focus_min, break_min, task_label, origin, remote_score, shared_id, used_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING id",
+            params![s.started_at, s.ended_at, s.focus_min, s.break_min, s.task_label, origin, score, s.shared_id, s.used_ms],
             |r| r.get(0),
         )?;
         // Phase ids there → phase ids here.
@@ -156,6 +161,7 @@ fn check(s: &SyncedSession) -> Result<(), String> {
         && s.tasks.len() <= MAX_TASKS
         && s.started_at <= s.ended_at
         && !s.task_label.as_deref().is_some_and(long)
+        && !s.shared_id.as_deref().is_some_and(long)
         && !s.blocks.iter().any(|b| long(&b.target))
         && !s.tasks.iter().any(|t| long(&t.title) || long(&t.page_id))
         && s.score.is_object()
@@ -365,6 +371,8 @@ mod tests {
             blocks: vec![SyncedBlock { phase_id: Some(70), at: started_at + 60_000, kind: "site".into(), target: "youtube.com".into(), outcome: "returned".into() }],
             tasks: vec![SyncedTask { page_id: "local:abc".into(), title: "Exercise 3".into(), started_at, ended_at: Some(started_at + 1_500_000), completed: true }],
             score: serde_json::json!({ "session": { "score": 81 }, "blocks": [] }),
+            shared_id: None,
+            used_ms: 0,
         }
     }
 
