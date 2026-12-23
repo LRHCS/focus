@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-23): 1.5.0 contains milestones 1–11 as changed below, and 14–17. 15–17 still need your test on two PCs (run `supabase/schema.sql` again first, once for 16 and 17). No milestone is in progress.
+Status (2026-12-23): 1.5.1 contains milestones 1–11 as changed below, and 14–17. Shared focus syncs between two real PCs; 1.5.1 fixes its windows, which still need your test. No milestone is in progress.
 
 ---
 
