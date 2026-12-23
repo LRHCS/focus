@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-23): 1.4.1 is released (milestones 1–11 as changed below, and 14). Milestones 15–17 are approved. **15, 16 and 17 are built and wait for your test and merge** (16 and 17 need `supabase/schema.sql` run again, once for both).
+Status (2026-12-23): 1.5.0 contains milestones 1–11 as changed below, and 14–17. 15–17 still need your test on two PCs (run `supabase/schema.sql` again first, once for 16 and 17). No milestone is in progress.
 
 ---
 
