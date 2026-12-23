@@ -19,6 +19,17 @@ type Row = { version: number; data: Live; pcs: string[] };
 /** Setting "Join focus from my other PCs"; not chosen yet = on where "Block on this PC …" is on. */
 const joins = async () => (await getSetting<boolean>("join_other_pcs")) ?? (await getSetting<boolean>("block_with_other_pcs")) ?? false;
 
+const ERROR = "focus.sharing.error";
+
+/** Why sharing the session doesn't work right now (Settings → Account), or null. */
+export const sharingError = () => localStorage.getItem(ERROR);
+
+/** Without its table, Supabase says "Could not find the table … in the schema cache". */
+const explain = (message: string) =>
+  message.includes("Could not find the table")
+    ? "Can't share sessions yet: your Supabase project is missing a table. Run supabase/schema.sql in its SQL Editor, then restart Focus on every PC."
+    : `Can't share sessions right now: ${message}`;
+
 /** `onEnded`: the session ended because another PC ended it. */
 export function shareSession(user: string, onEnded: () => void) {
   let row: Row | null | undefined; // undefined = not read yet
@@ -86,8 +97,12 @@ export function shareSession(user: string, onEnded: () => void) {
         if (stopped) return;
         await before?.();
         await step();
+        localStorage.removeItem(ERROR);
       })
-      .catch((e) => console.error("sharing the session failed", e));
+      .catch((e) => {
+        console.error("sharing the session failed", e);
+        localStorage.setItem(ERROR, explain(e instanceof Error ? e.message : String(e)));
+      });
   };
 
   return {
@@ -104,6 +119,7 @@ export function shareSession(user: string, onEnded: () => void) {
     check: () => next(read),
     stop: () => {
       stopped = true;
+      localStorage.removeItem(ERROR);
       invoke("set_other_pc_focus", { until: null }); // signed out: stop blocking for them
     },
   };
