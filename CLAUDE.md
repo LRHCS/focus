@@ -11,8 +11,8 @@ Windows focus timer (Tauri v2): sessions climb real mountains in 3D, it tracks a
 - Release, only when the user says "compile": bump the version in package.json, package-lock.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml on the branch; `npm run release` (MSI + SHA256SUMS.txt); after the merge, tag `vX.Y.Z` on main and `gh release create` with both files
 
 ## Architecture
-- `src-tauri/src/` (Rust) owns state and I/O: timer, tracker, blocker, climb events (`climb.rs`), SQLite (`db.rs`), local server for the extension, Supabase sync, updater
-- `src/` (React) is UI; pure logic lives in `src/lib/` (score, aggregate, insights, mountains, climb). The climber's height is never stored: `climb.ts` replays the events and focus phases
+- `src-tauri/src/` (Rust) owns state and I/O: timer, tracker, blocker, climb events (`climb.rs`), the session shared between PCs (`live.rs`), SQLite (`db.rs`), local server for the extension, Supabase sync, updater
+- `src/` (React) is UI; pure logic lives in `src/lib/` (score, aggregate, insights, mountains, climb, live). The climber's height is never stored: `climb.ts` replays the events and focus phases
 - `extension/`: Chrome MV3 extension; reports tabs to the local server, shows the block page
 - `scripts/terrain.mjs` generates `src/assets/terrain/` and `src/lib/terrain-meta.json`; never hand-edit them
 

@@ -11,7 +11,7 @@ export function SignInSection() {
   return (
     <Section
       title="Account"
-      description="Optional. Sign in to keep your sessions, tasks, rules and settings in step across your PCs, and to block distractions on one PC while another one focuses. Without an account Focus works fully offline. The event log (which apps and sites, window titles) never leaves the PC where it was recorded."
+      description="Optional. Sign in to keep your sessions, tasks, rules and settings in step across your PCs, and to join a running expedition from any of them. Without an account Focus works fully offline. The event log (which apps and sites, window titles) never leaves the PC where it was recorded."
     >
       {configured ? (
         <div className="max-w-[400px]">
