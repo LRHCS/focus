@@ -21,7 +21,6 @@ use serde::{Deserialize, Serialize};
 pub const SYNCED_SETTINGS: &[&str] = &[
     "theme", "accent_color", "icon_style", "default_focus_min", "default_break_min",
     "day_start_hour", "score_config", "idle_minutes", "sound", "notion_config",
-    "climb",
 ];
 
 // Limits for sessions coming from the cloud (far above any real session).
@@ -297,14 +296,19 @@ pub fn apply_setting(conn: &Connection, s: &SyncedSetting) -> rusqlite::Result<b
     Ok(n > 0)
 }
 
+/// 32 random hex digits.
+pub fn random_id() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// This PC's id for sync, made once (random, 32 hex digits).
 pub fn device_id(conn: &Connection) -> Result<String, String> {
     if let Some(id) = db::get_setting(conn, "device_id").map_err(|e| e.to_string())?.and_then(|v| v.as_str().map(String::from)) {
         return Ok(id);
     }
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let id = random_id()?;
     // Not through db::set_setting: the id must not look like a change to sync.
     conn.execute("INSERT INTO settings (key, value) VALUES ('device_id', ?1)", [serde_json::json!(id).to_string()])
         .map_err(|e| e.to_string())?;
@@ -454,6 +458,17 @@ mod tests {
         let explorer = db::list_rules(&conn).unwrap().into_iter().find(|r| r.pattern == "explorer.exe").unwrap();
         assert_eq!(explorer.category, Neutral);
         assert!(rules_changed_since(&conn, -1).unwrap().iter().all(|r| r.pattern != "explorer.exe"));
+    }
+
+    /// One key the cloud doesn't know makes it refuse the whole upload (this
+    /// happened with "climb" in 1.4: no setting synced any more).
+    #[test]
+    fn the_cloud_accepts_every_synced_setting() {
+        let schema = include_str!("../../supabase/schema.sql");
+        let list = schema.split("key text not null check (key in (").nth(1).unwrap().split("))").next().unwrap();
+        for key in SYNCED_SETTINGS {
+            assert!(list.contains(&format!("'{key}'")), "{key} is missing in supabase/schema.sql");
+        }
     }
 
     #[test]

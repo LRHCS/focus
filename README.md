@@ -60,6 +60,12 @@ score = (50·L + 20·D + 15·W + 15·B) / 100
 - Example: 50 min focus with 40 min Learning, 5 min notes, one 5-min visit to Discord in the middle (longest stretch 23 min) and one "back to work":
   L = 80, D = 100 − 100·1.2/12 = 90, W = 100·23/50 = 46, B = 90 → score = (50·80 + 20·90 + 15·46 + 15·90)/100 = **78**.
 
+## Expeditions
+
+Focus time climbs a real mountain: one hour of focus is one hour of climbing. Opening something blocked during focus makes the climber fall 50–120 m, depending on the mountain (17–34 minutes of focus; `src/lib/falls.json`). The same app or site within a minute is one fall, tagging it Learning or Neutral on the block screen takes the fall back, and you never fall below the start or lose a summit. Only the climb changes, not your focus time or score.
+
+On the homepage, drag the mountain to turn it; double-click to go back to the climber.
+
 ## Chrome extension (website tracking)
 
 The extension tells the app which site the active tab is on. It only sends the domain (e.g. `moodle-app2.let.ethz.ch`) and the tab title, never full URLs, and only to the app on this PC (`127.0.0.1:47821`).
@@ -97,7 +103,7 @@ There's one app and one installer. Without an account, Focus is fully offline (a
 - **Rules** (including deletions and the app's guesses) and these **settings**: theme, accent colour, icon style, default focus / break length, day start, score weights, idle minutes, sound, and which Notion database holds your tasks.
 - If the same rule or setting is changed on two PCs, the later change wins.
 
-**What stays on each PC:** the event log, that is which apps and sites you used and their window titles. That's why a session from another PC brings its score along instead of having it recomputed, and why it adds no time to "Top apps / sites" or "Focus time by category". Also local: the hotkey, "store window titles", and the Notion secret (Windows Credential Manager).
+**What stays on each PC:** the event log, that is which apps and sites you used and their window titles. That's why a session from another PC brings its score along instead of having it recomputed, and why it adds no time to "Top apps / sites" or "Focus time by category". Also local: the expedition (for now), the hotkey, "store window titles", and the Notion secret (Windows Credential Manager).
 
 **Block on this PC while another one focuses** (Settings → Account, off by default, per PC): while a focus block runs on another PC signed in to the same account, this PC blocks distraction apps and sites too, within about 20 s. It tracks nothing and starts no session, so these blocks aren't logged anywhere; "Override" still works after 5 s and lasts for that focus block. Each PC says whether it's focusing in `device_status` (until when, renewed every minute); one that hasn't been heard from for 3 minutes counts as not focusing.
 

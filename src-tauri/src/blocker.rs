@@ -16,6 +16,10 @@ use std::collections::HashMap;
 
 pub const OVERRIDE_MS: i64 = 5 * 60_000;
 pub const OVERRIDE_DELAY_MS: i64 = 5_000;
+/// The same target blocked again this soon after a fall is the same slip…
+const SAME_SLIP_MS: i64 = 60_000;
+/// …and so is one that's still in front just after "Back to work" (closing takes a moment).
+const LEAVING_MS: i64 = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,6 +79,14 @@ pub struct Pending {
     pub hwnd: isize,
 }
 
+/// The latest fall a target caused (see climb.rs).
+struct Slip {
+    fall: String,
+    at: i64,
+    /// When its block screen was last answered.
+    left_at: i64,
+}
+
 #[derive(Default)]
 pub struct Blocks {
     /// The app overlay currently on screen (at most one).
@@ -83,6 +95,8 @@ pub struct Blocks {
     sites: HashMap<String, Pending>,
     /// "kind:target" → (focus phase it was granted in, valid until).
     overrides: HashMap<String, (i64, i64)>,
+    /// "kind:target" → its latest fall.
+    slips: HashMap<String, Slip>,
 }
 
 fn key(kind: TargetKind, target: &str) -> String {
@@ -110,6 +124,22 @@ impl Blocks {
         self.sites.entry(p.target.to_lowercase()).or_insert(p);
     }
 
+    /// A block screen appeared: does the climber fall? If so, `fall` is the id
+    /// it's saved under.
+    pub fn slip(&mut self, kind: TargetKind, target: &str, fall: &str, now: i64) -> bool {
+        let key = key(kind, target);
+        if self.slips.get(&key).is_some_and(|s| now - s.at < SAME_SLIP_MS || now - s.left_at < LEAVING_MS) {
+            return false;
+        }
+        self.slips.insert(key, Slip { fall: fall.into(), at: now, left_at: 0 });
+        true
+    }
+
+    /// The target was tagged as no distraction: the fall to take back, if any.
+    pub fn take_fall(&mut self, kind: TargetKind, target: &str) -> Option<String> {
+        self.slips.remove(&key(kind, target)).map(|s| s.fall)
+    }
+
     /// Resolve the app overlay. Returns the block so the caller can log it.
     pub fn resolve_app(&mut self, outcome: Outcome, now: i64) -> Result<Pending, String> {
         let p = self.app.take().ok_or("no app is blocked right now")?;
@@ -134,6 +164,9 @@ impl Blocks {
                 return Err((p, "Override is available 5 s after the block appears.".into()));
             }
             self.overrides.insert(key(p.kind, &p.target), (p.phase_id, now + OVERRIDE_MS));
+        }
+        if let Some(slip) = self.slips.get_mut(&key(p.kind, &p.target)) {
+            slip.left_at = now;
         }
         Ok(p)
     }
@@ -173,6 +206,24 @@ mod tests {
         assert!(b.should_block(Some(1), false, App, "steam.exe", T0));
         assert!(!b.should_block(Some(1), true, App, "code.exe", T0), "allowed in focus");
         assert!(!b.should_block(None, false, App, "steam.exe", T0), "break / paused / no session");
+    }
+
+    #[test]
+    fn a_blocked_target_is_one_fall_per_slip() {
+        let mut b = Blocks::default();
+        assert!(b.slip(App, "steam.exe", "f1", T0));
+        assert!(!b.slip(App, "Steam.exe", "f2", T0 + 59_000), "same slip within a minute");
+        assert!(b.slip(App, "discord.exe", "f3", T0 + 1), "another app is another fall");
+        assert!(b.slip(Site, "steam.exe", "f4", T0 + 1), "a site too");
+        assert!(b.slip(App, "steam.exe", "f5", T0 + 60_000), "a minute later it counts again");
+
+        // Two minutes in front of the block screen, then "Back to work".
+        b.app = Some(pending(App, "steam.exe", 1, T0 + 60_000));
+        let left = T0 + 180_000;
+        b.resolve_app(Outcome::Returned, left).unwrap();
+        assert!(!b.slip(App, "steam.exe", "f6", left + 500), "still closing");
+        assert_eq!(b.take_fall(App, "steam.exe").as_deref(), Some("f5"));
+        assert_eq!(b.take_fall(App, "steam.exe"), None, "taken back once");
     }
 
     #[test]

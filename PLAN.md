@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status: **draft, waiting for approval.** No code yet.
+Status (2026-12-23): 1.4.1 is released (milestones 1–11 as changed below, and 14). Milestones 15–17 are approved. **15 is built and waits for your test and merge**; 16 is next.
 
 ---
 
@@ -230,6 +230,10 @@ Each one ends with: run it → verify → `git commit` → I tell you what to te
 | 11 | **Focus Social: accounts + friends** (§10): two installers (offline / Social), Supabase schema with row-level security, sign-in (email + password, Google, GitHub), usernames, friend requests, this week's ranking by focus time, live "studying now" | Two people sign in, become friends, and each sees the other's week and live status; the offline MSI has no social code |
 | 12 | **Study together:** rooms with a shared timer the host runs; everyone in the room follows the same phases and sees who's in | Two PCs in one room switch to break at the same moment |
 | 13 | **Streaks + challenges:** daily study streaks, weekly goals, small challenges between friends | A streak survives a day boundary at 04:00 and breaks after a day without focus |
+| 14 | **Expeditions** (released in 1.4.0): focus time climbs real mountains in 3D, on the homepage, in the mini window and on History | Done |
+| 15 | **Falls + turn the mountain** (§11): opening something blocked drops the climber; drag the homepage mountain to turn it | Opening a blocked site during focus drops the climber by the mountain's fall once, visible in the mini window and on the homepage; dragging turns the mountain and a double-click brings the climber back into view |
+| 16 | **Climb sync** (§11): mountain, height, falls and summits are the same on all your PCs | A summit, a fall and a mountain switch made on PC A show on PC B within 5 s, and also after B was offline |
+| 17 | **Shared focus** (§11): start on one PC, the others join | With the setting on, starting on A starts B within 3 s; pause, skip and end work from both; History counts the focus time once |
 
 ---
 
@@ -240,6 +244,51 @@ Decisions (Nov 28): **Supabase** (hosted Postgres + auth + RLS, your own free pr
 **Change (Dec 5):** friends, ranking, live status, usernames and study rooms were removed again (never released). Focus Social is now **sign-in + sync between your own PCs**: finished sessions (phases, blocks, tasks, label, score; no event log), rules (newer change wins, deletions travel) and the look / timer / score / Notion-database settings. A synced session carries its score, since its events stay on the PC that recorded it. Database side `src-tauri/src/sync.rs` (migration 5), cloud side `src/lib/social/deviceSync.ts`, tables `supabase/schema.sql`. Option "block on this PC while another one focuses" (off by default, per PC): each PC writes `device_status.focus_until`; one with the option on polls every 20 s and blocks Distractions under a made-up phase (`blocker::other_pc_phase`, session 0 = not logged).
 
 **Change (Dec 6):** one app, one installer ("Focus"). Signing in is optional (Settings → Account); signed out it's the offline app, signed in it syncs and can block while another PC focuses. Connecting Notion while signed out asks whether to sign in with Notion instead ("Just tasks" = the pasted secret). No cargo feature, no `--mode social`; Supabase keys in `.env.local`.
+
+## 11. Falls and shared expeditions (milestones 15–17)
+
+Who uses this in the next 2 weeks? You, daily, on two PCs.
+
+| Topic | Decision (2026-12-23) |
+|---|---|
+| Fall: when | As soon as the block screen appears, for apps and sites, also if you go straight back to work. |
+| Fall: how far | Differs per mountain, about 17–34 min of focus (table below). |
+| Shared focus | The other PC joins by itself if its setting "Join focus from my other PCs" is on. |
+| Turning | You can turn the mountain on the homepage. |
+
+| Mountain | Fall | Costs about |
+|---|---|---|
+| Table Mountain | 100 m | 17 min |
+| Olympus | 100 m | 20 min |
+| Fuji | 100 m | 24 min |
+| Matterhorn | 120 m | 27 min |
+| Mont Blanc | 110 m | 27 min |
+| Kilimanjaro | 100 m | 29 min |
+| Aconcagua | 80 m | 30 min |
+| Denali | 70 m | 32 min |
+| K2 | 55 m | 33 min |
+| Everest | 50 m | 34 min |
+
+### Defaults I picked (override any)
+- **Same slip:** the same app or site again within 1 minute is one fall. A different one is a new fall.
+- **Not a distraction after all:** tagging it Learning or Neutral on the block screen takes the fall back.
+- **Limits:** never below the start of the climb, and a summit you reached is never lost. Focus statistics don't change, only the climb.
+- **Feedback:** the climber slides down, and the block screen and mini window show "−100 m".
+- **Turning:** drag sideways to turn, up / down to tilt a little; no zoom. The view stays where you leave it; double-click returns to the climber. Not in the mini window, where dragging moves the window.
+- **Merging the climbs you have now:** all summits are kept (the same summit on both PCs counts once), each mountain keeps its higher progress, and the most recently chosen mountain is the current one.
+- **Focusing on two PCs at once** counts once towards the climb.
+- **Shared session:** any PC can pause, skip, start the next focus or end it, for all of them. It appears once in History, scored by the PC you used most. If both start at the same moment, the earlier start wins. If a PC goes offline, its timer carries on.
+- **Joining:** the mini window opens on the joining PC. Its main window isn't touched. The setting is per PC, needs sign-in, and starts on where "block on this PC while another one focuses" is on, otherwise off. That older option stays for PCs that shouldn't join.
+
+### How it works
+- **The climb becomes a list of events** (mountain chosen, summit, fall), only ever added to. The height is worked out from the events and the focus phases, so two PCs that were offline merge without overwriting each other. SQLite migration 6 `climb_events`; Supabase table `climb_events`. M15 builds it locally, M16 syncs it.
+- **One row per account, `live_session`,** holds the shared timer: phase, end time, paused, lengths, label, and a version number so two clicks at once can't overwrite each other.
+- **Efficient:** Supabase Realtime pushes changes over one open connection. A PC writes only when you click something; phase switches happen locally from the end time. A check every 60 s catches anything missed while offline. This replaces today's check every 20 s.
+- **What newly leaves the PC:** mountain, summits, the time and height of each fall (not the app or site), and the running session's timer and label. Only you can read it (row-level security).
+- **You run `supabase/schema.sql` again** before testing M16 and M17. Both PCs need the new version.
+
+### Order and releases
+M15, then M16, then M17, one branch and PR each. /release-review runs on M16 and M17, since both add tables.
 
 ## 9. Notion task integration (milestone 10, after the core)
 

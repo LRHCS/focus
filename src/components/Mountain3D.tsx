@@ -308,7 +308,7 @@ function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearT
   };
 
   /** Camera for the whole mountain or, `follow`, close behind the climber. Angle in radians. */
-  const place = (camera: THREE.PerspectiveCamera, angle: number, follow: boolean) => {
+  const place = (camera: THREE.PerspectiveCamera, angle: number, follow: boolean, tilt: number) => {
     if (follow) {
       const c = climber.position, d = size * 0.33;
       const x = c.x + Math.cos(angle) * d, z = c.z + Math.sin(angle) * d;
@@ -322,8 +322,13 @@ function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearT
       camera.position.set(x, y, z);
       camera.lookAt(c.x, c.y + size * 0.01, c.z);
     } else {
-      const d = size * 1.05;
-      camera.position.set(Math.cos(angle) * d, top * 0.8 + d * 0.42, Math.sin(angle) * d);
+      // On a circle around the mountain; `tilt` moves the camera up or down it.
+      const d = size * 1.05, up = top * 0.45 + d * 0.42;
+      const r = Math.hypot(d, up), rise = Math.atan2(up, d) + tilt;
+      const x = Math.cos(angle) * Math.cos(rise) * r, z = Math.sin(angle) * Math.cos(rise) * r;
+      // Tilted low, a neighbouring peak could be in the way: stay above the ground.
+      const ground = toY(farH(x / (farM / UNIT) + (FAR - 1) / 2, z / (farM / UNIT) + (FAR - 1) / 2));
+      camera.position.set(x, Math.max(top * 0.35 + Math.sin(rise) * r, ground + size * 0.06), z);
       camera.lookAt(0, top * 0.35, 0);
     }
     sky.position.copy(camera.position);
@@ -338,8 +343,9 @@ function buildScene(mountain: Mountain, near: Int16Array, far: Int16Array, nearT
 
 /**
  * The camera looks at the mountain from the side the climber is on and
- * glides along when they move. `follow`: close behind the climber (the mini
- * timer window). `onProfile` gets the route's altitude profile once built.
+ * glides along when they move. Drag to turn the mountain (the view then stays
+ * put); double-click to go back to the climber. `follow`: close behind the climber (the mini
+ * timer window), without turning. `onProfile` gets the route's altitude profile once built.
  */
 export default function Mountain3D(props: {
   mountain: Mountain;
@@ -381,7 +387,12 @@ export default function Mountain3D(props: {
 
       // Draw only when something changed: easier on the battery.
       let dirty = true;
+      // Climbing shows at once; after a fall the climber slides down.
+      let shown = now.current.fraction, goal = shown;
       setFraction.current = (f) => {
+        goal = f;
+        if (f < shown) return; // the loop below slides
+        shown = f;
         built.setFraction(f);
         dirty = true;
       };
@@ -389,7 +400,7 @@ export default function Mountain3D(props: {
         built.setAccent(hex);
         dirty = true;
       };
-      built.setFraction(now.current.fraction);
+      built.setFraction(shown);
 
       const resize = () => {
         const w = el.clientWidth, h = el.clientHeight;
@@ -406,20 +417,43 @@ export default function Mountain3D(props: {
       resize();
 
       // Glide to the climber's side (at most ~30 frames a second).
-      let frame = 0, angle = built.side(), last = 0;
+      let frame = 0, angle = built.side(), tilt = 0, last = 0;
+      let turned = false; // by hand: stop following the climber's side
+
+      const drag = (e: PointerEvent) => {
+        if (!el.hasPointerCapture(e.pointerId)) return;
+        turned = true;
+        angle += e.movementX * 0.006;
+        tilt = Math.min(0.5, Math.max(-0.25, tilt + e.movementY * 0.003));
+        dirty = true;
+      };
+      const grab = (e: PointerEvent) => e.button === 0 && el.setPointerCapture(e.pointerId);
+      const back = () => (turned = false);
+      if (!follow) {
+        el.addEventListener("pointerdown", grab);
+        el.addEventListener("pointermove", drag);
+        el.addEventListener("dblclick", back);
+      }
+
       const loop = (t: number) => {
         frame = requestAnimationFrame(loop);
         if (t - last < 33) return;
         last = t;
+        if (goal < shown) {
+          shown = shown - goal < 1e-4 ? goal : shown + (goal - shown) * 0.08;
+          built.setFraction(shown);
+          dirty = true;
+        }
         const target = built.side();
         const turn = Math.atan2(Math.sin(target - angle), Math.cos(target - angle)); // shortest way round
-        if (Math.abs(turn) > 1e-4) {
+        if (!turned && (Math.abs(turn) > 1e-4 || Math.abs(tilt) > 1e-4)) {
           angle += turn * 0.06;
+          tilt *= 0.94;
           dirty = true;
         }
         if (!dirty) return;
         dirty = false;
-        built.place(camera, angle, follow);
+        built.place(camera, angle, follow, tilt);
         renderer.render(built.scene, camera);
       };
       frame = requestAnimationFrame(loop);
@@ -427,6 +461,9 @@ export default function Mountain3D(props: {
       cleanup = () => {
         cancelAnimationFrame(frame);
         observer.disconnect();
+        el.removeEventListener("pointerdown", grab);
+        el.removeEventListener("pointermove", drag);
+        el.removeEventListener("dblclick", back);
         built.dispose();
         renderer.dispose();
         el.removeChild(renderer.domElement);
@@ -446,5 +483,5 @@ export default function Mountain3D(props: {
   useEffect(() => setFraction.current(fraction), [fraction]);
   useEffect(() => setAccent.current(accent), [accent]);
 
-  return <div ref={box} className="h-full w-full" />;
+  return <div ref={box} className={`h-full w-full ${follow ? "" : "cursor-grab touch-none active:cursor-grabbing"}`} />;
 }

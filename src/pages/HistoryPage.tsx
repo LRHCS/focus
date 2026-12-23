@@ -7,7 +7,8 @@ import { useScoreSettings } from "../lib/settings";
 import { getRange } from "../lib/session";
 import { SessionList } from "./TodayPage";
 import { SummitBadges, useClimb } from "../components/Expedition";
-import { altitudeClimbed, MOUNTAINS } from "../lib/mountains";
+import { altitudeClimbed } from "../lib/climb";
+import { MOUNTAINS } from "../lib/mountains";
 
 const RANGES = [
   { value: "7", label: "7 days" },
@@ -85,9 +86,9 @@ export default function HistoryPage({ onOpenReport, onStart }: { onOpenReport: (
 
 /** All-time expedition numbers: altitude climbed, summits, the current climb. */
 function ExpeditionsPanel() {
-  const { climb, mountain, stats, focusMs } = useClimb(null);
+  const { climb, mountain, stats } = useClimb(null);
   if (!climb || !mountain || !stats) return null;
-  const metres = altitudeClimbed(climb, focusMs);
+  const metres = altitudeClimbed(climb);
   const everests = metres / MOUNTAINS[MOUNTAINS.length - 1].height;
   return (
     <div className="mt-12">

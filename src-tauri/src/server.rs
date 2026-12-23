@@ -176,6 +176,8 @@ async fn get_state(State(app): State<AppHandle>, headers: HeaderMap) -> Result<J
 #[derive(Serialize)]
 struct TabReply {
     block: bool,
+    /// Metres the climber falls for it (None: the same slip again).
+    fall: Option<i64>,
 }
 
 async fn post_tab(
@@ -195,19 +197,20 @@ async fn post_tab(
     *state.browser.lock().unwrap() = Some(BrowserTab { report, received_at: now });
 
     // Should the extension block this tab? Same rules as for apps.
-    let block = match (focus, domain) {
+    let blocked = match (focus, domain) {
         (Some((session_id, phase_id)), Some(domain)) => {
             let allowed = guess::allowed_in_focus(&state.rules.lock().unwrap(), "chrome.exe", Some(&domain));
             let mut blocks = state.blocks.lock().unwrap();
             let block = blocks.should_block(Some(phase_id), allowed, TargetKind::Site, &domain, now);
             if block {
-                blocks.site_shown(Pending { kind: TargetKind::Site, target: domain, session_id, phase_id, shown_at: now, hwnd: 0 });
+                blocks.site_shown(Pending { kind: TargetKind::Site, target: domain.clone(), session_id, phase_id, shown_at: now, hwnd: 0 });
             }
-            block
+            block.then_some((domain, session_id))
         }
-        _ => false,
-    };
-    Ok(Json(TabReply { block }))
+        _ => None,
+    }; // `blocks` is unlocked here; note_fall locks it again
+    let fall = blocked.as_ref().and_then(|(domain, session)| crate::note_fall(&app, TargetKind::Site, domain, *session, now));
+    Ok(Json(TabReply { block: blocked.is_some(), fall }))
 }
 
 #[derive(Deserialize)]
@@ -225,6 +228,7 @@ async fn post_block(State(app): State<AppHandle>, headers: HeaderMap, Json(choic
         let state = app.state::<AppState>();
         state.blocks.lock().unwrap().take_site(&choice.domain);
         crate::tag_allowed(&state, classify::RuleKind::Domain, &choice.domain, &choice.outcome).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        crate::undo_fall(&app, TargetKind::Site, &choice.domain);
         return Ok(StatusCode::NO_CONTENT);
     }
     let outcome = match choice.outcome.as_str() {
