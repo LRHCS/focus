@@ -225,6 +225,10 @@ const MIGRATIONS: &[&str] = &[
         SELECT lower(hex(randomblob(16))), climb ->> 'since', 'start', climb ->> 'mountain' FROM old;
     DROP TABLE old;
     "#,
+    // 7: climb events sync (when signed in); `uploaded` = this one is in the cloud.
+    r#"
+    ALTER TABLE climb_events ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// "Now" in Unix ms, inside SQL (for change times of rules and settings).

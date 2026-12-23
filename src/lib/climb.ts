@@ -11,8 +11,9 @@ export type ClimbEvent = {
   at: number;
   /**
    * start: `mountain` chosen · fall: something blocked was opened · undo: the
-   * fall `ref` didn't count (tagged as no distraction) · old_…: the summits
-   * and saved progress (`ms`) from before this list existed (1.4.x).
+   * fall `ref` didn't count (tagged as no distraction) · old_…: summits and
+   * progress (`ms`) carried over, from before this list existed (1.4.x) or
+   * from a PC that joined later (joinClimbs).
    */
   kind: "start" | "fall" | "undo" | "old_summit" | "old_progress";
   mountain: string | null;
@@ -45,8 +46,12 @@ export function replay(events: ClimbEvent[], spans: FocusSpan[]): Climb | null {
 
   // Focus time between each event and the next.
   const gained = list.map(() => 0);
-  let first = 0;
-  for (const s of [...spans].sort((a, b) => a.from - b.from)) {
+  let first = 0, counted = 0; // focus up to here is counted: two PCs at once count once
+  for (const span of [...spans].sort((a, b) => a.from - b.from)) {
+    const from = Math.max(span.from, counted);
+    if (from >= span.to) continue;
+    const s = { from, to: span.to, ms: (span.ms * (span.to - from)) / (span.to - span.from) };
+    counted = span.to;
     while (first + 1 < list.length && list[first + 1].at <= s.from) first++;
     for (let i = first; i < list.length && list[i].at < s.to; i++) {
       const until = Math.min(s.to, list[i + 1]?.at ?? Infinity);
@@ -58,7 +63,10 @@ export function replay(events: ClimbEvent[], spans: FocusSpan[]): Climb | null {
   const c: Climb = { mountain: "", ms: 0, done: false, summits: [], progress: {}, lastFall: null };
   list.forEach((e, i) => {
     if (e.kind === "old_summit") c.summits.push({ mountain: e.mountain!, at: e.at });
-    if (e.kind === "old_progress") c.progress[e.mountain!] = e.ms!;
+    if (e.kind === "old_progress") {
+      const ms = (c.progress[e.mountain!] = Math.max(c.progress[e.mountain!] ?? 0, e.ms!));
+      if (e.mountain === c.mountain && !c.done) c.ms = Math.max(c.ms, ms);
+    }
     if (e.kind === "start") {
       if (c.done) c.summits.push({ mountain: c.mountain, at: e.at });
       c.mountain = e.mountain!;
@@ -79,6 +87,35 @@ export function replay(events: ClimbEvent[], spans: FocusSpan[]): Climb | null {
     c.progress[c.mountain] = c.done ? 0 : c.ms;
   });
   return c.mountain ? c : null;
+}
+
+/**
+ * This PC syncs for the first time and the cloud already has a climb: what to
+ * add to the cloud's events so nothing from here (`mine`) is lost. Joining the
+ * two lists as they are would go wrong, since both PCs climbed at the same time.
+ * Summits: the ones this PC has more of. Progress: where it got higher. The
+ * mountain chosen last stays the current one.
+ */
+export function joinClimbs(mine: ClimbEvent[], cloud: ClimbEvent[], spans: FocusSpan[], now: number): ClimbEvent[] {
+  const here = replay(mine, spans), there = replay(cloud, spans);
+  if (!here || !there) return mine;
+  const add = (kind: ClimbEvent["kind"], at: number, mountain: string, ms: number | null = null): ClimbEvent => ({ uid: crypto.randomUUID(), at, kind, mountain, ms, ref: null });
+  const chosenAt = (list: ClimbEvent[]) => Math.max(...list.filter((e) => e.kind === "start").map((e) => e.at));
+  // All summits, the one being stood on included.
+  const summits = (c: Climb) => (c.done ? [...c.summits, { mountain: c.mountain, at: now }] : c.summits);
+
+  const events: ClimbEvent[] = [];
+  const known = summits(there).map((s) => s.mountain);
+  for (const s of summits(here)) {
+    const i = known.indexOf(s.mountain);
+    if (i >= 0) known.splice(i, 1); // the cloud has this one too
+    else events.push(add("old_summit", s.at, s.mountain));
+  }
+  for (const [id, ms] of Object.entries(here.progress)) {
+    if (ms > (there.progress[id] ?? 0) && !(there.done && there.mountain === id)) events.push(add("old_progress", now, id, ms));
+  }
+  if (!here.done && here.mountain !== there.mountain && chosenAt(mine) > chosenAt(cloud)) events.push(add("start", now, here.mountain));
+  return events;
 }
 
 /** Metres climbed in all expeditions: summits, saved climbs and the current one. */

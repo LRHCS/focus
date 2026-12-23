@@ -385,17 +385,14 @@ fn blocker_step(app: &AppHandle) -> Option<OverlayAction> {
         hwnd: fg.hwnd,
     });
     drop(blocks); // note_fall locks it again
-    note_fall(app, blocker::TargetKind::App, &fg.app, session_id, now);
+    note_fall(app, blocker::TargetKind::App, &fg.app, now);
     Some(OverlayAction::Open(fg.hwnd))
 }
 
 /// A block screen appeared: the climber falls, unless it's the same slip again.
 /// Returns how many metres (at most: never below the start of the climb).
-/// Blocks for another PC's focus block don't count; the climb there isn't known here.
-pub(crate) fn note_fall(app: &AppHandle, kind: blocker::TargetKind, target: &str, session_id: i64, now: i64) -> Option<i64> {
-    if session_id == blocker::FROM_OTHER_PC {
-        return None;
-    }
+/// Blocks for another PC's focus block count too: it's the same climb there.
+pub(crate) fn note_fall(app: &AppHandle, kind: blocker::TargetKind, target: &str, now: i64) -> Option<i64> {
     let state = app.state::<AppState>();
     let uid = sync::random_id().ok()?;
     if !state.blocks.lock().unwrap().slip(kind, target, &uid, now) {
@@ -977,7 +974,8 @@ struct Incoming {
 /// Save sessions from your other PCs. One that doesn't fit is skipped (and
 /// reported in the log), so it can't stop the others. Returns how many were saved.
 #[tauri::command]
-fn sync_import_sessions(state: State<AppState>, sessions: Vec<Incoming>) -> usize {
+fn sync_import_sessions(app: AppHandle, sessions: Vec<Incoming>) -> usize {
+    let state = app.state::<AppState>();
     let mut conn = state.db.lock().unwrap();
     let mut saved = 0;
     for s in &sessions {
@@ -988,7 +986,37 @@ fn sync_import_sessions(state: State<AppState>, sessions: Vec<Incoming>) -> usiz
             None => eprintln!("sync: skipped session with a bad origin"),
         }
     }
+    drop(conn);
+    if saved > 0 {
+        let _ = app.emit("sessions-imported", ()); // more focus: the climber moves
+    }
     saved
+}
+
+/// What of the climb isn't in the cloud yet.
+#[tauri::command]
+fn sync_climb_state(state: State<AppState>) -> Result<climb::SyncState, String> {
+    climb::sync_state(&state.db.lock().unwrap()).map_err(to_err)
+}
+
+#[tauri::command]
+fn sync_climb_sent(state: State<AppState>, uids: Vec<String>) -> Result<(), String> {
+    climb::mark_sent(&mut state.db.lock().unwrap(), &uids).map_err(to_err)
+}
+
+#[tauri::command]
+fn sync_climb_import(app: AppHandle, events: Vec<climb::Event>) -> Result<(), String> {
+    let new = climb::import(&mut app.state::<AppState>().db.lock().unwrap(), &events, now_ms()).map_err(to_err)?;
+    if new > 0 {
+        app.emit("climb-changed", ()).map_err(to_err)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn sync_climb_join(app: AppHandle, cloud: Vec<climb::Event>, extra: Vec<climb::Event>) -> Result<(), String> {
+    climb::join(&mut app.state::<AppState>().db.lock().unwrap(), &cloud, &extra, now_ms()).map_err(to_err)?;
+    app.emit("climb-changed", ()).map_err(to_err)
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1425,6 +1453,10 @@ pub fn run() {
             sync_sessions_to_upload,
             sync_mark_uploaded,
             sync_import_sessions,
+            sync_climb_state,
+            sync_climb_sent,
+            sync_climb_import,
+            sync_climb_join,
             sync_local_changes,
             sync_apply,
             set_other_pc_focus,

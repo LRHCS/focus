@@ -205,11 +205,11 @@ async fn post_tab(
             if block {
                 blocks.site_shown(Pending { kind: TargetKind::Site, target: domain.clone(), session_id, phase_id, shown_at: now, hwnd: 0 });
             }
-            block.then_some((domain, session_id))
+            block.then_some(domain)
         }
         _ => None,
     }; // `blocks` is unlocked here; note_fall locks it again
-    let fall = blocked.as_ref().and_then(|(domain, session)| crate::note_fall(&app, TargetKind::Site, domain, *session, now));
+    let fall = blocked.as_ref().and_then(|domain| crate::note_fall(&app, TargetKind::Site, domain, now));
     Ok(Json(TabReply { block: blocked.is_some(), fall }))
 }
 
