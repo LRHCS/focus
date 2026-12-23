@@ -55,10 +55,10 @@ export function useClimb(state: TimerState) {
         if (!stale) setData({ ...d, phaseId });
       });
     load();
-    const unlisten = listen("climb-changed", load);
+    const unlisten = [listen("climb-changed", load), listen("sessions-imported", load)];
     return () => {
       stale = true;
-      unlisten.then((f) => f());
+      unlisten.forEach((u) => u.then((f) => f()));
     };
   }, [phaseId]);
 

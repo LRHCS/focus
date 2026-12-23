@@ -24,6 +24,8 @@ export const configured = Boolean(url && key);
 
 export const supabase = createClient(url ?? "https://missing.supabase.co", key ?? "missing", {
   auth: { flowType: "pkce", persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  // Keeps the live connection (Sync.tsx) alive while the window is hidden.
+  realtime: { worker: true, workerUrl: "/heartbeat.js" },
 });
 
 const REDIRECT = "http://127.0.0.1:47821/auth/callback";

@@ -29,12 +29,12 @@ export default function AccountSettings() {
   return (
     <Section
       title="Account"
-      description={`Signed in as ${session.user.email ?? "you"}. Sessions, tasks, rules and settings sync with your other PCs every minute; which apps and sites you used stays on each PC. ${status}`}
+      description={`Signed in as ${session.user.email ?? "you"}. Sessions, tasks, rules, settings and your expedition sync with your other PCs; which apps and sites you used stays on each PC. ${status}`}
     >
       <Rows>
         <Row
           label="Block on this PC while another one focuses"
-          hint="When a focus block runs on another PC signed in to this account, distraction apps and sites are blocked here too (within about 20 s). This PC tracks nothing and starts no session. Only for this PC."
+          hint="When a focus block runs on another PC signed in to this account, distraction apps and sites are blocked here too (within about 20 s), and opening one makes your climber fall. This PC tracks nothing and starts no session. Only for this PC."
           error={blockWithOthers.error}
         >
           <Switch checked={blockWithOthers.value} onChange={blockWithOthers.save} label="Block on this PC while another one focuses" />

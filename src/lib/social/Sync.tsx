@@ -2,8 +2,8 @@
  * Account background work while the app runs (renders nothing; the main
  * window only hides when closed, so this keeps going from the tray).
  * Finishes browser sign-ins, after a Notion sign-in offers to use the same
- * Notion access for tasks, and syncs with your other PCs (deviceSync.ts) every minute
- * and right after a session ends.
+ * Notion access for tasks, and syncs with your other PCs (deviceSync.ts): as soon
+ * as something changes here or there, and every minute in case that got lost.
  */
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -12,7 +12,7 @@ import { useConfirm } from "../../components/ui";
 import { notion } from "../notion";
 import { useAccount } from "./account";
 import { useOAuthCallback } from "./api";
-import { markSyncFailed, otherPcFocusUntil, publishFocus, syncNow } from "./deviceSync";
+import { markSyncFailed, onRemoteChange, otherPcFocusUntil, publishFocus, syncClimb, syncNow } from "./deviceSync";
 import { getSetting } from "../settings";
 import type { TimerState } from "../timer";
 
@@ -63,10 +63,13 @@ export default function SocialSync({ onOpenNotion }: { onOpenNotion: () => void 
     const sync = () => syncNow(user).catch((e) => console.error("sync failed", e));
     sync();
     const timer = setInterval(sync, SYNC_EVERY_MS);
-    const unlisten = listen("session-ended", sync);
+    const climb = () => syncClimb(user).catch((e) => console.error("climb sync failed", e));
+    const stop = onRemoteChange(user, climb, sync);
+    const unlisten = [listen("session-ended", sync), listen("climb-changed", climb)];
     return () => {
       clearInterval(timer);
-      unlisten.then((f) => f());
+      stop();
+      unlisten.forEach((u) => u.then((f) => f()));
     };
   }, [user]);
 
