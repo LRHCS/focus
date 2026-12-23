@@ -57,7 +57,7 @@ export default function SocialSync({ onOpenNotion }: { onOpenNotion: () => void 
   useEffect(() => {
     if (!user) return;
     const sync = () => syncNow(user).catch((e) => console.error("sync failed", e));
-    const live = shareSession(user, sync);
+    const live = shareSession(user);
     const all = () => {
       sync();
       live.check();

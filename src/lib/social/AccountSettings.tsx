@@ -6,6 +6,7 @@ import { useSetting } from "../settings";
 import { useAccount } from "./account";
 import { auth } from "./api";
 import { lastSync } from "./deviceSync";
+import { sharingError } from "./liveSession";
 import { SignInSection } from "./Login";
 
 export default function AccountSettings() {
@@ -42,7 +43,7 @@ export default function AccountSettings() {
         <Row
           label="Join focus from my other PCs"
           hint="When you start an expedition on another PC signed in to this account, this one joins within seconds. Pause, skip, start and end work from either PC, for both. History counts it once, with the score from the PC you used most. Only for this PC: turn it on for the others there."
-          error={join.error}
+          error={join.error ?? sharingError()}
         >
           <Switch checked={joins} onChange={set(join)} label="Join focus from my other PCs" />
         </Row>

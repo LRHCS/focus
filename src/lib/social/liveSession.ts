@@ -19,8 +19,18 @@ type Row = { version: number; data: Live; pcs: string[] };
 /** Setting "Join focus from my other PCs"; not chosen yet = on where "Block on this PC …" is on. */
 const joins = async () => (await getSetting<boolean>("join_other_pcs")) ?? (await getSetting<boolean>("block_with_other_pcs")) ?? false;
 
-/** `onEnded`: the session ended because another PC ended it. */
-export function shareSession(user: string, onEnded: () => void) {
+const ERROR = "focus.sharing.error";
+
+/** Why sharing the session doesn't work right now (Settings → Account), or null. */
+export const sharingError = () => localStorage.getItem(ERROR);
+
+/** Without its table, Supabase says "Could not find the table … in the schema cache". */
+const explain = (message: string) =>
+  message.includes("Could not find the table")
+    ? "Can't share sessions yet: your Supabase project is missing a table. Run supabase/schema.sql in its SQL Editor, then restart Focus on every PC."
+    : `Can't share sessions right now: ${message}`;
+
+export function shareSession(user: string) {
   let row: Row | null | undefined; // undefined = not read yet
   let known: number | null = null; // the version this PC last wrote or followed
   let sentClicks = 0; // clicks here the others know about
@@ -66,8 +76,7 @@ export function shareSession(user: string, onEnded: () => void) {
         await invoke("live_follow", { live: data });
         known = version;
         sentClicks = clicks;
-        if (data.ended_at !== null) onEnded();
-        else if (!pcs.includes(me) && !(await write(data, [...pcs, me]))) continue;
+        if (data.ended_at === null && !pcs.includes(me) && !(await write(data, [...pcs, me]))) continue;
       }
       break;
     }
@@ -86,8 +95,12 @@ export function shareSession(user: string, onEnded: () => void) {
         if (stopped) return;
         await before?.();
         await step();
+        localStorage.removeItem(ERROR);
       })
-      .catch((e) => console.error("sharing the session failed", e));
+      .catch((e) => {
+        console.error("sharing the session failed", e);
+        localStorage.setItem(ERROR, explain(e instanceof Error ? e.message : String(e)));
+      });
   };
 
   return {
@@ -104,6 +117,7 @@ export function shareSession(user: string, onEnded: () => void) {
     check: () => next(read),
     stop: () => {
       stopped = true;
+      localStorage.removeItem(ERROR);
       invoke("set_other_pc_focus", { until: null }); // signed out: stop blocking for them
     },
   };

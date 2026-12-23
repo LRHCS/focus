@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-23): 1.5.0 contains milestones 1–11 as changed below, and 14–17. 15–17 still need your test on two PCs (run `supabase/schema.sql` again first, once for 16 and 17). No milestone is in progress.
+Status (2026-12-23): 1.5.1 contains milestones 1–11 as changed below, and 14–17. Shared focus syncs between two real PCs; 1.5.1 fixes its windows, which still need your test. No milestone is in progress.
 
 ---
 
@@ -280,7 +280,7 @@ Who uses this in the next 2 weeks? You, daily, on two PCs.
 - **Focusing on two PCs at once** counts once towards the climb.
 - **Shared session:** any PC can pause, skip, start the next focus or end it, for all of them. It appears once in History, scored by the PC you used most. If both start at the same moment, the earlier start wins. If a PC goes offline, its timer carries on.
 - **Quit or crash:** takes only that PC out; it joins again after a restart if another PC is still in the session, otherwise the session ends. A session nobody touched for an hour isn't joined.
-- **Joining:** the mini window opens on the joining PC. Its main window isn't touched. The setting is per PC, needs sign-in, and starts on where "block on this PC while another one focuses" is on, otherwise off. That older option stays for PCs that shouldn't join.
+- **Joining:** the mini window replaces the main window on the joining PC, and when the session ends the main window comes back with the report on every PC (changed 2026-12-23; before, joining left the main window alone). The setting is per PC, needs sign-in, and starts on where "block on this PC while another one focuses" is on, otherwise off. That older option stays for PCs that shouldn't join.
 
 ### How it works
 - **The climb becomes a list of events** (mountain chosen, summit, fall), only ever added to. The height is worked out from the events and the focus phases, so two PCs that were offline merge without overwriting each other. SQLite migrations 6 and 7 `climb_events`; Supabase table `climb_events`. M15 builds it locally, M16 syncs it.
