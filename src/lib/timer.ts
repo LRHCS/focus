@@ -4,11 +4,15 @@ import { listen } from "@tauri-apps/api/event";
 
 export type PhaseKind = "focus" | "break" | "waiting";
 
+/** The longer rest: `min` minutes, once you've focused for `after` minutes since the last one (0 = never). */
+export type LongRest = { min: number; after: number };
+
 /** Mirrors `timer::Snapshot` in src-tauri/src/timer.rs. `null` = no session running. */
 export type TimerState = {
   session_id: number;
   focus_min: number;
   break_min: number;
+  long_rest: LongRest;
   task_label: string | null;
   kind: PhaseKind;
   phase_id: number;
@@ -31,10 +35,19 @@ export const PHASE_LABEL: Record<PhaseKind, string> = { focus: "Focus", break: "
 /** Colour of the current state (paused overrides the phase). */
 export const stateColor = (s: NonNullable<TimerState>) => (s.paused ? "var(--ph-paused)" : PHASE_COLOR[s.kind]);
 
+/** Every how many stages the rest is a longer one: 100 min of focus = 4 × 25 or 2 × 90. Null = never. Mirrors `LongRest::is_due` in timer.rs. */
+export const stagesPerLongRest = (long: LongRest, focusMin: number) => (long.after > 0 ? Math.ceil(long.after / focusMin) : null);
+
+/** Length of the rest after `stagesDone` finished stages. */
+export function restMin(s: { focus_min: number; break_min: number; long_rest?: LongRest }, stagesDone: number): number {
+  const every = s.long_rest && stagesPerLongRest(s.long_rest, s.focus_min);
+  return every && stagesDone > 0 && stagesDone % every === 0 ? s.long_rest!.min : s.break_min;
+}
+
 /** 0 → 1 through the current focus/break; waiting counts as full. */
 export function phaseProgress(s: NonNullable<TimerState>, now: number): number {
   if (s.kind === "waiting") return 1;
-  const total = (s.kind === "focus" ? s.focus_min : s.break_min) * 60;
+  const total = (s.kind === "focus" ? s.focus_min : restMin(s, s.focus_blocks_done)) * 60;
   return 1 - displaySeconds(s, now) / total;
 }
 
@@ -81,8 +94,8 @@ export function useNow(ms = 250): number {
 }
 
 export const timer = {
-  start: (focusMin: number, breakMin: number, taskLabel: string | null) =>
-    invoke("start_session", { focusMin, breakMin, taskLabel }),
+  start: (focusMin: number, breakMin: number, longRest: LongRest, taskLabel: string | null) =>
+    invoke("start_session", { focusMin, breakMin, longRest, taskLabel }),
   pause: () => invoke("pause_timer"),
   resume: () => invoke("resume_timer"),
   startFocus: () => invoke("start_focus"),

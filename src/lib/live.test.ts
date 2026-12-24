@@ -17,6 +17,12 @@ describe("phaseNow", () => {
     expect(phaseNow(live("a", 40), NOW)).toEqual({ kind: "waiting", startedAt: NOW - 10 * MIN, endsAt: null, paused: false });
     expect(phaseNow(ended("a", 40, 1), NOW)).toBeNull();
   });
+  it("makes the rest longer after enough focus", () => {
+    const s = live("a", 27, { long_rest: { min: 20, after: 50 } });
+    expect(phaseNow(s, NOW), "stage 1").toMatchObject({ kind: "break", endsAt: NOW + 3 * MIN });
+    s.phases.unshift({ kind: "focus", started_at: NOW - 60 * MIN, ended_at: NOW - 35 * MIN, paused_ms: 0, completed: true });
+    expect(phaseNow(s, NOW), "stage 2").toMatchObject({ kind: "break", endsAt: NOW + 18 * MIN });
+  });
   it("stands still while paused; earlier pauses push the end back", () => {
     expect(phaseNow(live("a", 90, { paused_since: NOW - 80 * MIN }), NOW)).toMatchObject({ kind: "focus", endsAt: null, paused: true });
     const s = live("a", 27);

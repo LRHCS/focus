@@ -6,7 +6,7 @@
 //! same phases but its own events. History shows one of them (db::get_range).
 
 use crate::db;
-use crate::timer::PhaseKind;
+use crate::timer::{LongRest, PhaseKind};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,9 @@ pub struct Live {
     pub ended_at: Option<i64>,
     pub focus_min: i64,
     pub break_min: i64,
+    /// Missing (= never) in sessions from PCs with Focus 1.5.
+    #[serde(default)]
+    pub long_rest: LongRest,
     pub label: Option<String>,
     /// All phases so far; the last one is open while the session runs.
     pub phases: Vec<LivePhase>,
@@ -49,6 +52,7 @@ impl Live {
             && self.started_at >= now - 30 * DAY_MS
             && (1..=180).contains(&self.focus_min)
             && (1..=60).contains(&self.break_min)
+            && self.long_rest.is_valid()
             && self.label.as_ref().is_none_or(|l| l.len() <= 2_000)
             && self.phases.len() <= 1_000
             && self.phases.iter().all(|p| time_ok(p.started_at) && p.ended_at.is_none_or(|e| time_ok(e) && e >= p.started_at))
@@ -67,7 +71,7 @@ impl Live {
 pub fn latest(conn: &Connection) -> rusqlite::Result<Option<Live>> {
     let session = conn
         .query_row(
-            "SELECT id, shared_id, started_at, ended_at, focus_min, break_min, task_label FROM study_sessions
+            "SELECT id, shared_id, started_at, ended_at, focus_min, break_min, task_label, long_rest_min, long_rest_after FROM study_sessions
              WHERE origin IS NULL AND shared_id IS NOT NULL
              ORDER BY ended_at IS NULL DESC, started_at DESC, id DESC LIMIT 1",
             [],
@@ -81,6 +85,7 @@ pub fn latest(conn: &Connection) -> rusqlite::Result<Option<Live>> {
                         focus_min: r.get(4)?,
                         break_min: r.get(5)?,
                         label: r.get(6)?,
+                        long_rest: LongRest { min: r.get(7)?, after: r.get(8)? },
                         phases: Vec::new(),
                         paused_since: None,
                     },
@@ -121,6 +126,8 @@ pub fn save(conn: &Connection, current: Option<i64>, live: &Live) -> rusqlite::R
                 ended_at = NULL, uploaded = 0 WHERE id = ?1",
         params![id, live.session, live.started_at, live.focus_min, live.break_min, live.label],
     )?;
+
+    db::set_long_rest(&tx, id, live.long_rest)?;
 
     // Keep the phases both know (events point to them), add the new ones.
     let old: Vec<(i64, String, i64)> = tx
@@ -191,7 +198,7 @@ mod tests {
     fn another_pc_joins_and_every_click_carries_over() {
         let (a_db, mut a) = pc();
         let (b_db, mut b) = pc();
-        a.start(&a_db, T0, 25, 5, Some("Analysis".into())).unwrap();
+        a.start(&a_db, T0, 25, 5, LongRest::default(), Some("Analysis".into())).unwrap();
 
         // B joins 10 min in: the same clock and label.
         b.follow(&b_db, T0 + 10 * MIN, &a.live(&a_db).unwrap().unwrap()).unwrap();
@@ -218,7 +225,7 @@ mod tests {
     fn joining_late_works_out_the_phases_since_the_last_click() {
         let (a_db, mut a) = pc();
         let (b_db, mut b) = pc();
-        a.start(&a_db, T0, 25, 5, None).unwrap();
+        a.start(&a_db, T0, 25, 5, LongRest::default(), None).unwrap();
         b.follow(&b_db, T0 + 40 * MIN, &a.live(&a_db).unwrap().unwrap()).unwrap();
         let s = b.snapshot(T0 + 40 * MIN).unwrap();
         assert_eq!((s.kind, s.phase_started_at, s.focus_blocks_done), (PhaseKind::Waiting, T0 + 30 * MIN, 1));
@@ -226,10 +233,36 @@ mod tests {
     }
 
     #[test]
+    fn the_longer_rest_is_the_same_on_every_pc() {
+        let (a_db, mut a) = pc();
+        let (b_db, mut b) = pc();
+        let long_rest = LongRest { min: 20, after: 50 };
+        a.start(&a_db, T0, 25, 5, long_rest, None).unwrap();
+        a.tick(&a_db, T0 + 25 * MIN).unwrap();
+        a.start_focus(&a_db, T0 + 25 * MIN).unwrap();
+        let clicked = a.live(&a_db).unwrap().unwrap();
+
+        // B joins during the longer rest, which A's last click knew nothing about.
+        b.follow(&b_db, T0 + 60 * MIN, &clicked).unwrap();
+        let s = b.snapshot(T0 + 60 * MIN).unwrap();
+        assert_eq!((s.kind, s.ends_at, s.long_rest), (PhaseKind::Break, Some(T0 + 70 * MIN), long_rest));
+
+        // Paused in it on B: A shows the same rest.
+        b.pause(T0 + 60 * MIN);
+        a.follow(&a_db, T0 + 60 * MIN, &b.live(&b_db).unwrap().unwrap()).unwrap();
+        assert_eq!(a.snapshot(T0 + 61 * MIN).unwrap().remaining_ms, Some(10 * MIN));
+
+        // A PC with Focus 1.5 doesn't send it.
+        let mut old = serde_json::to_value(&clicked).unwrap();
+        old.as_object_mut().unwrap().remove("long_rest");
+        assert_eq!(serde_json::from_value::<Live>(old).unwrap().long_rest, LongRest::default());
+    }
+
+    #[test]
     fn a_phase_that_did_not_happen_gives_its_events_back() {
         let (a_db, mut a) = pc();
         let (b_db, mut b) = pc();
-        a.start(&a_db, T0, 25, 5, None).unwrap();
+        a.start(&a_db, T0, 25, 5, LongRest::default(), None).unwrap();
         b.follow(&b_db, T0, &a.live(&a_db).unwrap().unwrap()).unwrap();
         let focus = b.snapshot(T0).unwrap();
 
@@ -260,8 +293,8 @@ mod tests {
     fn a_session_started_here_becomes_the_shared_one() {
         let (a_db, mut a) = pc();
         let (b_db, mut b) = pc();
-        a.start(&a_db, T0, 25, 5, None).unwrap();
-        b.start(&b_db, T0 + 1_000, 50, 10, None).unwrap();
+        a.start(&a_db, T0, 25, 5, LongRest::default(), None).unwrap();
+        b.start(&b_db, T0 + 1_000, 50, 10, LongRest::default(), None).unwrap();
         let own = b.snapshot(T0 + 3_000).unwrap();
         event(&b_db, own.session_id, own.phase_id, T0 + 1_000, T0 + 3_000, "learning");
         b.follow(&b_db, T0 + 3_000, &a.live(&a_db).unwrap().unwrap()).unwrap();
@@ -276,7 +309,7 @@ mod tests {
     fn after_a_restart_the_same_session_goes_on() {
         let (a_db, mut a) = pc();
         let (b_db, mut b) = pc();
-        a.start(&a_db, T0, 25, 5, None).unwrap();
+        a.start(&a_db, T0, 25, 5, LongRest::default(), None).unwrap();
         b.follow(&b_db, T0, &a.live(&a_db).unwrap().unwrap()).unwrap();
         let id = b.snapshot(T0).unwrap().session_id;
         db::close_dangling(&b_db).unwrap(); // crashed
@@ -292,7 +325,7 @@ mod tests {
     #[test]
     fn history_shows_a_shared_session_once_from_the_pc_used_most() {
         let (a_db, mut a) = pc();
-        a.start(&a_db, T0, 25, 5, None).unwrap();
+        a.start(&a_db, T0, 25, 5, LongRest::default(), None).unwrap();
         let s = a.snapshot(T0).unwrap();
         event(&a_db, s.session_id, s.phase_id, T0, T0 + 5 * MIN, "learning");
         event(&a_db, s.session_id, s.phase_id, T0 + 5 * MIN, T0 + 20 * MIN, "idle");
@@ -325,7 +358,7 @@ mod tests {
     #[test]
     fn a_malformed_session_is_refused() {
         let (db, mut t) = pc();
-        t.start(&db, T0, 25, 5, None).unwrap();
+        t.start(&db, T0, 25, 5, LongRest::default(), None).unwrap();
         let good = t.live(&db).unwrap().unwrap();
         assert!(good.check(T0).is_ok());
         let bad = |change: fn(&mut Live)| {
@@ -336,6 +369,9 @@ mod tests {
         assert!(bad(|l| l.session = "x".into()));
         assert!(bad(|l| l.phases.clear()));
         assert!(bad(|l| l.focus_min = 100_000));
+        assert!(bad(|l| l.long_rest = LongRest { min: 100_000, after: 100 }));
+        assert!(bad(|l| l.long_rest = LongRest { min: 0, after: 100 }), "a rest of no length");
+        assert!(bad(|l| l.long_rest = LongRest { min: 20, after: -1 }));
         assert!(bad(|l| l.started_at = i64::MIN));
         assert!(bad(|l| l.phases[0].ended_at = Some(T0)), "running, but its last phase is closed");
         assert!(bad(|l| l.phases[0].paused_ms = i64::MAX));

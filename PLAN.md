@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-23): 1.5.1 contains milestones 1–11 as changed below, and 14–17. Shared focus syncs between two real PCs; 1.5.1 fixes its windows, which still need your test. No milestone is in progress.
+Status (2026-12-24): 1.6.0 contains milestones 1–11 as changed below, 14–17, and the longer rest. Shared focus syncs between two real PCs; its window fixes (1.5.1) and the longer rest still need your test. No milestone is in progress.
 
 ---
 
@@ -23,7 +23,8 @@ Install it from https://visualstudio.microsoft.com/visual-cpp-build-tools/, tick
 | # | Topic | Decision |
 |---|---|---|
 | Setup | Location / VCS | `C:\Coding\focus`, local git only, npm, English UI |
-| Timer | Session model | A **study session** = focus → break → focus → break … until **you end it**. No round counting, no long break. You pick focus and break lengths when you start (presets + custom; defaults 25/5). |
+| Timer | Session model | A **study session** = focus → break → focus → break … until **you end it**. You pick focus and break lengths when you start (presets + custom; defaults 25/5). |
+| Timer | Longer rest (2026-12-24; before: no long break) | After X minutes of focus since the last one (default 100, 0 = never), rounded up to whole blocks, the break is Y minutes (default 20). Both set per session, defaults in Settings. A shared session carries them; the default settings don't sync (that would need another run of `schema.sql`). |
 | Timer | Auto-advance | Breaks start automatically; the next focus block waits for a click in the mini window. |
 | Timer | Mini window | Visible for the whole session (focus = red, break = green, paused = grey). Closes when the session ends. |
 | Timer | End of session | Main window comes back and opens the **Session Report** (§6). |
@@ -91,7 +92,7 @@ Install it from https://visualstudio.microsoft.com/visual-cpp-build-tools/, tick
 ## 3. Data model (SQLite, `%APPDATA%\ch.focus.app\focus.db`)
 
 ```sql
-study_sessions (id, started_at, ended_at, focus_min, break_min, task_label)
+study_sessions (id, started_at, ended_at, focus_min, break_min, long_rest_min, long_rest_after, task_label)
 phases         (id, session_id, kind 'focus'|'break'|'waiting', started_at, ended_at,
                 paused_ms, completed BOOL, self_rating — unused since Nov 28)
 events         (id, session_id, phase_id, started_at, ended_at,
@@ -199,7 +200,7 @@ All thresholds (bin size, minimum sample sizes, baseline window) are constants i
 
 ## 6. Screens
 
-- **Start session** (main window): focus/break minutes (presets 25/5, 50/10, 90/15, custom), optional task label → Start. The main window then hides to the tray.
+- **Start session** (main window): focus/break minutes (presets 25/5, 50/10, 90/15, custom), longer rest and after how much focus, optional task label → Start. The main window then hides to the tray.
 - **Mini window:** countdown, phase colour, task label, pause/resume, skip-break, **End session**. Measured block score shown for 10 s after each focus block.
 - **Overlay:** "This is a distraction. Back to work?", showing the app name. [Back to work] minimises it. [Override] is greyed out with a 5 s countdown (10 s until Dec 5), then lasts 5 min. Dec 5: the overlay and the extension's block page can also tag the target **Learning** or **Neutral**, which saves a rule allowing it from then on.
 - **Session Report** (opens after you end a session): score + L/S/B breakdown, focus time, number of focus blocks, category timeline, top apps/sites, block attempts (returned vs overrode, worst offenders), switches/h, longest Learning stretch, measured score per focus block, and the **per-session insight cards** (§5b) at the top. Any unclassified app/site has **[Learning] [Neutral] [Distraction]** buttons for one-click classification. Dec 5: for apps and sites no rule covers, the app first saves a **guess** from a built-in list (`guess.rs`, marked "auto"); the report and the Rules page list these under "Tagged by Focus" to change or accept ("Looks right"). Anything still unknown counts as Neutral and is **not** blocked (before: blocked); Neutral rules you set are allowed during focus too, only Distractions block. Dec 22: a guessed distraction is blocked on the first visit, before the guess is saved as a rule.

@@ -27,7 +27,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
-use timer::{Timer, Transition};
+use timer::{LongRest, Timer, Transition};
 
 /// WebView2 flags. Every window must use the exact same string (WebView2 shares one
 /// browser process), so the main window gets it too, in tauri.conf.json.
@@ -228,9 +228,9 @@ fn toggle_mini(app: &AppHandle) {
     }
 }
 
-fn notify_transition(app: &AppHandle, t: &Transition, break_min: i64) {
+fn notify_transition(app: &AppHandle, t: &Transition, rest_min: i64) {
     let (title, body) = match t {
-        Transition::FocusDone => ("Stage done".to_string(), format!("Rest at camp for {break_min} minutes.")),
+        Transition::FocusDone => ("Stage done".to_string(), format!("Rest at camp for {rest_min} minutes.")),
         Transition::BreakDone => ("Rest over".to_string(), "Click Start focus to climb on.".to_string()),
     };
     let _ = app.notification().builder().title(title).body(body).show();
@@ -248,7 +248,7 @@ fn spawn_ticker(app: AppHandle) {
         match timer.tick(&conn, now_ms()) {
             Ok(Some(t)) => {
                 emit_timer(&app, &timer);
-                notify_transition(&app, &t, timer.break_min());
+                notify_transition(&app, &t, timer.rest_min());
             }
             Ok(None) => {}
             Err(e) => eprintln!("timer tick failed: {e}"),
@@ -519,13 +519,17 @@ fn start_from_tray(app: &AppHandle) {
     if state.timer.lock().unwrap().is_running() {
         return show_main(app);
     }
-    let (focus_min, break_min) = {
+    let (focus_min, break_min, long_rest) = {
         let conn = state.db.lock().unwrap();
-        (setting_i64(&conn, "default_focus_min", 25), setting_i64(&conn, "default_break_min", 5))
+        (
+            setting_i64(&conn, "default_focus_min", 25),
+            setting_i64(&conn, "default_break_min", 5),
+            LongRest { min: setting_i64(&conn, "default_long_rest_min", 20), after: setting_i64(&conn, "default_long_rest_after", 100) },
+        )
     };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = start_session(app, focus_min, break_min, None).await {
+        if let Err(e) = start_session(app, focus_min, break_min, long_rest, None).await {
             eprintln!("tray start: {e}");
         }
     });
@@ -681,12 +685,15 @@ fn show_report(app: &AppHandle, id: i64) {
 /// `async` because it creates a window: on Windows, creating a window from a
 /// synchronous command blocks the main thread and the new window stays blank.
 #[tauri::command]
-async fn start_session(app: AppHandle, focus_min: i64, break_min: i64, task_label: Option<String>) -> Result<(), String> {
+async fn start_session(app: AppHandle, focus_min: i64, break_min: i64, long_rest: LongRest, task_label: Option<String>) -> Result<(), String> {
     if !(1..=180).contains(&focus_min) || !(1..=60).contains(&break_min) {
         return Err("Focus must be 1–180 min and rest 1–60 min.".into());
     }
+    if !long_rest.is_valid() {
+        return Err("The longer rest must be 1–120 min, after at most 600 min of focus.".into());
+    }
     let label = task_label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
-    with_timer(&app, |t, conn, now| t.start(conn, now, focus_min, break_min, label))?;
+    with_timer(&app, |t, conn, now| t.start(conn, now, focus_min, break_min, long_rest, label))?;
     show_mini_only(&app)
 }
 
@@ -808,6 +815,8 @@ fn check_setting(key: &str, value: Option<&serde_json::Value>) -> Result<(), Str
         "idle_minutes" => int_in(1, 30),
         "default_focus_min" => int_in(1, 180),
         "default_break_min" => int_in(1, 60),
+        "default_long_rest_min" => int_in(1, 120),
+        "default_long_rest_after" => int_in(0, 600), // 0 = never
         "hotkey" => value.is_none_or(|v| v.as_str().is_some_and(|s| s.parse::<Shortcut>().is_ok())),
         "day_start_hour" => int_in(0, 12),
         "icon_style" => value.is_none_or(|v| matches!(v.as_str(), Some("accent" | "mono"))),

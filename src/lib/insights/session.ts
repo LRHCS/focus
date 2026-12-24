@@ -278,7 +278,7 @@ export function breakDiscipline(ctx: SessionContext): Insight | null {
       id: "breaks",
       tone: "warn",
       title: `Breaks ran ${minutes(overrun)} min over on average${top ? `, mostly ${top}` : ""}`,
-      evidence: `${breaks.length} break${breaks.length === 1 ? "" : "s"} of ${b.session.break_min} min; the waiting time after each is what ran over.`,
+      evidence: `${breaks.length} break${breaks.length === 1 ? "" : "s"}; the waiting time after each is what ran over.`,
       suggestion: "Do something away from the screen in breaks; it's easier to come back.",
       sample: `${breaks.length} breaks`,
       weight: Math.min(100, minutes(overrun) * 7),

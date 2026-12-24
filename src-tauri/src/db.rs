@@ -237,6 +237,11 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE study_sessions ADD COLUMN used_ms INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX study_sessions_shared ON study_sessions(shared_id);
     "#,
+    // 9: the longer rest (timer.rs `LongRest`). 0 = never, so not in older sessions.
+    r#"
+    ALTER TABLE study_sessions ADD COLUMN long_rest_min INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE study_sessions ADD COLUMN long_rest_after INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// "Now" in Unix ms, inside SQL (for change times of rules and settings).
@@ -322,6 +327,11 @@ pub fn insert_session(
         params![started_at, focus_min, break_min, task_label],
     )?;
     Ok(conn.last_insert_rowid())
+}
+
+pub fn set_long_rest(conn: &Connection, id: i64, long: crate::timer::LongRest) -> rusqlite::Result<()> {
+    conn.execute("UPDATE study_sessions SET long_rest_min = ?2, long_rest_after = ?3 WHERE id = ?1", params![id, long.min, long.after])?;
+    Ok(())
 }
 
 pub fn set_session_label(conn: &Connection, id: i64, label: &str) -> rusqlite::Result<()> {

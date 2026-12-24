@@ -27,7 +27,7 @@ mockIPC((cmd, args) => {
 }, { shouldMockEvents: true });
 
 const state = running
-  ? { session_id: 2, focus_min: 25, break_min: 5, task_label: "Analysis II – sheet 7", kind: "focus" as const, phase_id: 9, phase_started_at: now - 6 * 60_000, ends_at: now + 19 * 60_000, paused: false, remaining_ms: null, focus_blocks_done: 1, last_focus_phase: null }
+  ? { session_id: 2, focus_min: 25, break_min: 5, long_rest: { min: 20, after: 100 }, task_label: "Analysis II – sheet 7", kind: "focus" as const, phase_id: 9, phase_started_at: now - 6 * 60_000, ends_at: now + 19 * 60_000, paused: false, remaining_ms: null, focus_blocks_done: 1, last_focus_phase: null }
   : null;
 
 createRoot(document.getElementById("root")!).render(
