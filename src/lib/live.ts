@@ -3,7 +3,7 @@
 // → break → waiting) every PC works out for itself. This file decides what a PC
 // does with that row; src/lib/social/liveSession.ts does the talking.
 
-import type { PhaseKind } from "./timer";
+import { restMin, type LongRest, type PhaseKind } from "./timer";
 
 /** Mirrors `live::Live` in src-tauri/src/live.rs. */
 export type Live = {
@@ -13,6 +13,8 @@ export type Live = {
   ended_at: number | null;
   focus_min: number;
   break_min: number;
+  /** Missing (= never) from PCs with Focus 1.5. */
+  long_rest?: LongRest;
   label: string | null;
   /** All phases so far; the last one is open while the session runs. */
   phases: { kind: PhaseKind; started_at: number; ended_at: number | null; paused_ms: number; completed: boolean }[];
@@ -31,9 +33,11 @@ export function phaseNow(s: Live, now: number): { kind: PhaseKind; startedAt: nu
   const last = s.phases[s.phases.length - 1];
   let kind = last.kind, startedAt = last.started_at, pausedMs = last.paused_ms;
   if (s.paused_since !== null) return { kind, startedAt, endsAt: null, paused: true };
+  let done = s.phases.filter((p) => p.kind === "focus" && p.completed).length;
   while (kind !== "waiting") {
-    const endsAt = startedAt + (kind === "focus" ? s.focus_min : s.break_min) * MINUTE + pausedMs;
+    const endsAt = startedAt + (kind === "focus" ? s.focus_min : restMin(s, done)) * MINUTE + pausedMs;
     if (now < endsAt) return { kind, startedAt, endsAt, paused: false };
+    if (kind === "focus") done++;
     kind = kind === "focus" ? "break" : "waiting";
     startedAt = endsAt;
     pausedMs = 0;

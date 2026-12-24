@@ -50,6 +50,16 @@ export default function SettingsPage() {
               <Rows>
                 <NumberRow settingKey="default_focus_min" label="Default focus length" hint="Pre-filled when you start an expedition." fallback={25} min={1} max={180} unit="min" />
                 <NumberRow settingKey="default_break_min" label="Default rest length" fallback={5} min={1} max={60} unit="min" />
+                <NumberRow settingKey="default_long_rest_min" label="Longer rest length" fallback={20} min={1} max={120} unit="min" />
+                <NumberRow
+                  settingKey="default_long_rest_after"
+                  label="Longer rest after"
+                  hint="Minutes of focus since the last longer rest, rounded up to whole stages. 0 = never."
+                  fallback={100}
+                  min={0}
+                  max={600}
+                  unit="min"
+                />
                 <BoolRow settingKey="sound" fallback label="Sound at phase changes" hint="A short chime when a focus stage or a rest ends." />
                 <HotkeyRow />
               </Rows>

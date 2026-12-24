@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { displaySeconds, formatClock, type TimerState } from "./timer";
+import { displaySeconds, formatClock, phaseProgress, restMin, stagesPerLongRest, type TimerState } from "./timer";
 
 const base: NonNullable<TimerState> = {
   session_id: 1,
   focus_min: 25,
   break_min: 5,
+  long_rest: { min: 20, after: 100 },
   task_label: null,
   kind: "focus",
   phase_id: 1,
@@ -15,6 +16,27 @@ const base: NonNullable<TimerState> = {
   focus_blocks_done: 0,
   last_focus_phase: null,
 };
+
+describe("the longer rest", () => {
+  // The same cases as in timer.rs, so the clock and the timer agree.
+  const rests = (focus_min: number, min: number, after: number) =>
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((done) => restMin({ focus_min, break_min: 5, long_rest: { min, after } }, done));
+  it("comes after enough focus, in whole stages", () => {
+    expect(rests(25, 20, 100)).toEqual([5, 5, 5, 20, 5, 5, 5, 20, 5]);
+    expect(rests(90, 30, 100)).toEqual([5, 30, 5, 30, 5, 30, 5, 30, 5]);
+    expect(rests(120, 30, 100)).toEqual(Array(9).fill(30));
+  });
+  it("never comes if it's off, or the session is from a PC that doesn't know it", () => {
+    expect(rests(25, 20, 0)).toEqual(Array(9).fill(5));
+    expect(stagesPerLongRest({ min: 20, after: 0 }, 25)).toBeNull();
+    expect(restMin({ focus_min: 25, break_min: 5 }, 4)).toBe(5);
+  });
+  it("fills the dial over its own length", () => {
+    const rest = { ...base, kind: "break" as const, ends_at: 10 * 60_000 };
+    expect(phaseProgress({ ...rest, focus_blocks_done: 4 }, 0)).toBeCloseTo(0.5);
+    expect(phaseProgress({ ...rest, focus_blocks_done: 4, ends_at: 20 * 60_000 }, 0)).toBeCloseTo(0);
+  });
+});
 
 describe("displaySeconds", () => {
   it("shows the full duration at the start and counts down", () => {

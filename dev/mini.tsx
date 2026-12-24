@@ -9,7 +9,7 @@ import MiniApp from "../src/MiniApp";
 const q = new URLSearchParams(location.search);
 const now = Date.now();
 const since = now - 100 * 3_600_000;
-const state = { session_id: 2, focus_min: 25, break_min: 5, task_label: null, kind: "focus", phase_id: 9, phase_started_at: now, ends_at: now + 19 * 60_000, paused: false, remaining_ms: null, focus_blocks_done: 1, last_focus_phase: null };
+const state = { session_id: 2, focus_min: 25, break_min: 5, long_rest: { min: 20, after: 100 }, task_label: null, kind: "focus", phase_id: 9, phase_started_at: now, ends_at: now + 19 * 60_000, paused: false, remaining_ms: null, focus_blocks_done: 1, last_focus_phase: null };
 const event = (kind: string, at: number, mountain: string | null) => ({ uid: kind + at, at, kind, mountain, ms: null, ref: null });
 const focused = Number(q.get("h") ?? 1) * 3_600_000;
 const climb = { events: [event("start", since, q.get("m") ?? "table")], spans: [{ from: since, to: since + focused, ms: focused }] };

@@ -7,7 +7,7 @@ import { getSetting } from "../lib/settings";
 import { QueueEditor, SessionTasksPanel, TaskAdder, TaskPicker, useNotionConfig } from "../components/Tasks";
 import type { Task } from "../lib/notion";
 import { tasks } from "../lib/tasks";
-import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stateColor, timer, useNow, type TimerState } from "../lib/timer";
+import { displaySeconds, formatClock, PHASE_LABEL, phaseProgress, stagesPerLongRest, stateColor, timer, useNow, type TimerState } from "../lib/timer";
 
 const PRESETS = ["25/5", "50/10", "90/15"] as const;
 
@@ -63,6 +63,8 @@ function greeting(): string {
 function StartSession() {
   const [focusMin, setFocusMin] = useState(25);
   const [breakMin, setBreakMin] = useState(5);
+  const [longRestMin, setLongRestMin] = useState(20);
+  const [longRestAfter, setLongRestAfter] = useState(100); // 0 = never
   const [label, setLabel] = useState("");
   const [queue, setQueue] = useState<Task[]>([]);
   const cfg = useNotionConfig();
@@ -74,6 +76,8 @@ function StartSession() {
   useEffect(() => {
     getSetting<number>("default_focus_min").then((v) => v !== null && setFocusMin(v));
     getSetting<number>("default_break_min").then((v) => v !== null && setBreakMin(v));
+    getSetting<number>("default_long_rest_min").then((v) => v !== null && setLongRestMin(v));
+    getSetting<number>("default_long_rest_after").then((v) => v !== null && setLongRestAfter(v));
     getSetting<string>("hotkey").then((v) => v !== null && setHotkey(v));
   }, []);
 
@@ -84,7 +88,7 @@ function StartSession() {
     setError(null);
     try {
       const [f, b, l] = [clampMin(focusMin, 180), clampMin(breakMin, 60), label.trim() || null]; // no label → named after the first task
-      await timer.start(f, b, l);
+      await timer.start(f, b, { min: clampMin(longRestMin, 120), after: clampMin(longRestAfter, 600, 0) }, l);
       if (queue.length) {
         await tasks.setQueue(queue.slice(1));
         await tasks.start(queue[0]);
@@ -96,6 +100,7 @@ function StartSession() {
     }
   };
   const preset = PRESETS.find((p) => p === `${focusMin}/${breakMin}`) ?? null;
+  const longRestEvery = stagesPerLongRest({ min: longRestMin, after: longRestAfter }, clampMin(focusMin, 180));
 
   return (
     <Layout
@@ -127,6 +132,19 @@ function StartSession() {
         <Field label="Rest at camp">
           <MinutesInput value={breakMin} max={60} onChange={setBreakMin} />
         </Field>
+        <Field label="Longer rest">
+          <MinutesInput value={longRestMin} max={120} onChange={setLongRestMin} />
+        </Field>
+        <Field label="After focusing">
+          <MinutesInput value={longRestAfter} min={0} max={600} onChange={setLongRestAfter} placeholder="never" />
+        </Field>
+        <p className="col-span-2 -mt-2 text-[12px] text-faint">
+          {longRestEvery === null
+            ? "Every rest is the same length."
+            : longRestEvery === 1
+              ? "Every rest is a longer one."
+              : `The rest after every ${longRestEvery} stages is the longer one.`}
+        </p>
       </div>
       <Field label="Tasks" hint={`Optional. Worked on in this order; tick each off with ✓ Done.${cfg ? "" : " Connect Notion in Settings to pick tasks from there."}`}>
         <div className="flex flex-col gap-2">
@@ -151,19 +169,20 @@ function StartSession() {
   );
 }
 
-/** 1..max whole minutes (an emptied field counts as 1). */
-const clampMin = (v: number, max: number) => Math.min(max, Math.max(1, Math.round(v) || 1));
+/** min..max whole minutes (an emptied field counts as min). */
+const clampMin = (v: number, max: number, min = 1) => Math.min(max, Math.max(min, Math.round(v) || min));
 
-function MinutesInput({ value, max, onChange }: { value: number; max: number; onChange: (v: number) => void }) {
+function MinutesInput({ value, min = 1, max, onChange, placeholder }: { value: number; min?: number; max: number; onChange: (v: number) => void; placeholder?: string }) {
   return (
     <div className="relative">
       <TextInput
         type="number"
-        min={1}
+        min={min}
         max={max}
+        placeholder={placeholder}
         value={value || ""}
         onChange={(e) => onChange(Number(e.target.value))}
-        onBlur={() => onChange(clampMin(value, max))}
+        onBlur={() => onChange(clampMin(value, max, min))}
         className="pr-12 font-mono tabular-nums"
       />
       <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[12px] text-faint">min</span>
@@ -175,6 +194,9 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
   const now = useNow(250);
   const color = stateColor(state);
   const block = state.focus_blocks_done + (state.kind === "focus" ? 1 : 0);
+  const longRestEvery = stagesPerLongRest(state.long_rest, state.focus_min);
+  // The stage before the current or next rest.
+  const stage = state.focus_blocks_done + (state.kind === "break" ? 0 : 1);
   const confirm = useConfirm();
 
   const end = async () => {
@@ -221,7 +243,12 @@ function Running({ state }: { state: NonNullable<TimerState> }) {
       <Panel>
         <div className="grid grid-cols-2 divide-x divide-line">
           <Readout label="Stages done" value={state.focus_blocks_done} />
-          <Readout label="Rhythm" value={`${state.focus_min}/${state.break_min}`} unit="min" />
+          <Readout
+            label="Rhythm"
+            value={`${state.focus_min}/${state.break_min}`}
+            unit="min"
+            sub={longRestEvery && `${state.long_rest.min} min after stage ${Math.ceil(stage / longRestEvery) * longRestEvery}`}
+          />
         </div>
       </Panel>
       <div>
