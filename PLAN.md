@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-24): 1.6.0 contains milestones 1–11 as changed below, 14–17, and the longer rest. Shared focus syncs between two real PCs; its window fixes (1.5.1) and the longer rest still need your test. No milestone is in progress.
+Status (2026-12-26): 1.6.0 contains milestones 1–11 as changed below, 14–17, and the longer rest. Shared focus syncs between two real PCs; its window fixes (1.5.1) and the longer rest still need your test. Milestone 18 (landing page, §12) is online at lrhcs.ch/en/project/focus; its pull request here is waiting for your review.
 
 ---
 
@@ -235,6 +235,7 @@ Each one ends with: run it → verify → `git commit` → I tell you what to te
 | 15 | **Falls + turn the mountain** (§11): opening something blocked drops the climber; drag the homepage mountain to turn it | Opening a blocked site during focus drops the climber by the mountain's fall once, visible in the mini window and on the homepage; dragging turns the mountain and a double-click brings the climber back into view |
 | 16 | **Climb sync** (§11): mountain, height, falls and summits are the same on all your PCs | A summit, a fall and a mountain switch made on PC A show on PC B within 5 s, and also after B was offline |
 | 17 | **Shared focus** (§11): start on one PC, the others join | With the setting on, starting on A starts B within 3 s; pause, skip and end work from both; History counts the focus time once |
+| 18 | **Landing page** (§12): students see what Focus does and download it | On a laptop and a phone: scrolling climbs the Matterhorn from night to sunrise, Download gets the newest installer, and the page is complete without WebGL and with reduced motion |
 
 ---
 
@@ -292,6 +293,36 @@ Who uses this in the next 2 weeks? You, daily, on two PCs.
 
 ### Order and releases
 M15, then M16, then M17, one branch and PR each. /release-review runs on M16 and M17, since both add tables.
+
+## 12. Landing page (milestone 18)
+
+Status: design approved and page built 2026-12-26. Address (decided 2026-12-26): `lrhcs.ch/[language]/project/focus`, on Rui's personal site, in English for every language. The build is copied to `public/focus/` there; online since 2026-12-26.
+
+| Topic | Decision |
+|---|---|
+| For | Students with a Windows PC. Main action: download the installer. |
+| Idea | The scroll is the climb: one mountain (Matterhorn, 7 h of focus), one continuous camera move. Scrolling back walks back down. |
+| Look | Night at the foot, sunrise at the summit. The light in the 3D scene changes, and the text colours with it. |
+| Signature | Section headings and the download button are yellow Swiss hiking signs with real focus times ("Matterhorn 7 h"). Everything around them stays quiet. |
+| Hosting | GitHub Pages. Goes online only when the user says so. |
+
+**Sections**
+1. **Foot, night:** what Focus is in one sentence, the Matterhorn in moonlight, Download.
+2. **First stage, before dawn:** focus time is climbing time. The climber moves and the height counts up.
+3. **The fall:** a distraction opens (the app's real block page) and the climber drops 120 m, the app's real number. The only moment that breaks the smooth climb.
+4. **Rest at camp, first light:** rests, the longer rest, and the session report (real app screens with sample data).
+5. **Two PCs, one rope:** sessions shared between your PCs.
+6. **Summit, sunrise:** all ten mountains with their hours, Download, what to expect (Windows only, SmartScreen warning, free, data stays local unless you sign in), GitHub, terrain credits.
+
+**Build**
+- Own folder `website/`, own package.json: Vite, TypeScript, Three.js, GSAP ScrollTrigger, Lenis. No React. Terrain files and mountain data come from the app, so there is one copy.
+- The app isn't changed, except that the scene code in `Mountain3D.tsx` may move to its own file so both can use it.
+- Download asks GitHub for the newest release; if that fails, it links to the releases page.
+- Phones: same climb, lighter 3D (no live shadows, lower resolution), and "Send the link to your PC" instead of Download.
+- Reduced motion, no WebGL or no JavaScript: still images per section and all the text.
+- Fonts are served from the page; no tracking and no cookies.
+
+**Not included:** invented reviews or user numbers, a blog, sign-up, other languages (English only).
 
 ## 9. Notion task integration (milestone 10, after the core)
 

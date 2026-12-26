@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Focus: climb real mountains by studying</title>
+    <meta name="description" content="A free focus timer for Windows 11. Every minute you study moves your climber up a real mountain. Open a distraction, and they fall." />
+    <meta property="og:title" content="The Matterhorn is 7 hours of focus away" />
+    <meta property="og:description" content="A free focus timer for Windows 11 that turns study time into real climbs." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://www.lrhcs.ch/en/project/focus" />
+    <meta property="og:image" content="https://www.lrhcs.ch/focus/og.jpg" />
+    <meta property="og:image:alt" content="A yellow hiking sign, Matterhorn 7 h, in front of the mountain at night." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://www.lrhcs.ch/en/project/focus" />
+    <meta name="theme-color" content="#0a1730" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <canvas id="stage" aria-hidden="true"></canvas>
+
+    <header class="bar">
+      <a class="logo" href="#top"><img src="/icon.svg" alt="" width="26" height="26" />Focus</a>
+      <a class="sign small" data-download href="https://github.com/LRHCS/focus/releases/latest"><span data-download-short>Download</span></a>
+    </header>
+
+    <aside class="hud" aria-hidden="true">
+      <div class="hud-now"><strong id="metres">2,583 m</strong><span id="hours">0 h 00 min of 7 h</span></div>
+      <svg viewBox="0 0 200 56" preserveAspectRatio="none"><path id="ridge" /><path id="done" /></svg>
+      <i id="here"></i>
+    </aside>
+
+    <main id="main">
+      <section id="top" class="hero" data-shot="0">
+        <picture class="still"><img src="/stills/1.webp" alt="" fetchpriority="high" /></picture>
+        <div class="pane">
+          <div class="post">
+            <h1 class="sign huge"><span>Matterhorn</span> <span class="time">7 h</span></h1>
+          </div>
+          <div class="copy">
+            <p class="lead">That’s seven hours of studying. Focus is a free timer for Windows 11: every minute you work moves your climber up a real mountain. Open a distraction, and they fall.</p>
+            <div class="actions">
+              <a class="sign" data-download href="https://github.com/LRHCS/focus/releases/latest"><span data-download-label>Download for Windows</span></a>
+              <a class="plain" href="#climb">Start climbing</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="climb" data-shot="1">
+        <picture class="still"><img src="/stills/2.webp" alt="" loading="lazy" /></picture>
+        <div class="pane right">
+          <div class="post"><p class="sign place"><span>Schwarzsee <small>2,583 m</small></span> <span class="time">0 h</span></p></div>
+          <h2>25 minutes of focus, 113 metres up.</h2>
+          <p>Pick a mountain, set your time and start. The climb takes as long as it does on foot: seven hours from Schwarzsee to the top of the Matterhorn. You’ll need more than one day.</p>
+        </div>
+      </section>
+
+      <section id="fall" class="tall" data-shot="2">
+        <picture class="still"><img src="/stills/3.webp" alt="" loading="lazy" /></picture>
+        <div class="pane">
+          <h2>Open a distraction, fall 120 metres.</h2>
+          <p>While you focus, only the apps and sites on your list open. Anything else gets this page, and your climber loses about 27 minutes of work.</p>
+          <figure class="browser" id="block" role="img" aria-label="The page Focus shows instead of youtube.com: This is a distraction. Back to work? Your climber slips up to 120 m down the mountain.">
+            <div class="tabs" aria-hidden="true"><b>YouTube</b><i>youtube.com</i></div>
+            <div class="blocked" aria-hidden="true">
+              <p class="t">This is a distraction.<br /><span>Back to work?</span></p>
+              <p><code>youtube.com</code> isn’t on your focus list. Breaks never block.</p>
+              <p class="slip">Your climber slips up to 120 m down the mountain.</p>
+              <p class="buttons"><b>← Back to work</b><i>Override in 5s</i></p>
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <section id="rest" data-shot="3">
+        <picture class="still"><img src="/stills/4.webp" alt="" loading="lazy" /></picture>
+        <div class="pane wide">
+          <div>
+            <div class="post"><p class="sign place"><span>Hörnli Hut <small>3,260 m</small></span> <span class="time">2 h 30</span></p></div>
+            <h2>Rest at camp, then see how it went.</h2>
+            <p>Every stage ends with a rest, and after 100 minutes of focus you get a longer one. End the session and the report shows your focus score, your longest stretch and where the time went.</p>
+          </div>
+          <figure class="shot">
+            <img src="/shots/report.webp" width="1600" height="1130" alt="A session report in Focus: the focus score, the longest stretch and a timeline of the stages." loading="lazy" />
+            <figcaption>A session report, with sample data</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="rope" data-shot="4">
+        <picture class="still"><img src="/stills/5.webp" alt="" loading="lazy" /></picture>
+        <div class="pane right">
+          <div class="post"><p class="sign place"><span>Solvay Hut <small>4,003 m</small></span> <span class="time">5 h 15</span></p></div>
+          <h2>Two PCs, one rope.</h2>
+          <p>Start on your desktop and your laptop joins within seconds. Pause on one, and both stop. This needs a free account; everything else works without one.</p>
+          <div class="pcs" id="pcs" hidden>
+            <div class="mini"><p><i></i><b>Focus</b><span>Desktop</span></p><time>18:57</time><button type="button">Pause</button></div>
+            <div class="mini"><p><i></i><b>Focus</b><span>Laptop</span></p><time>18:57</time><button type="button">Pause</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="summit" class="day" data-shot="5">
+        <picture class="still"><img src="/stills/6.webp" alt="" loading="lazy" /></picture>
+        <div class="pane">
+          <h2 class="top">The summit. Nine more to go.</h2>
+        </div>
+      </section>
+    </main>
+
+    <div class="valley day">
+      <section class="mountains" aria-labelledby="mountains-title">
+        <h2 id="mountains-title">Ten mountains, measured in focus</h2>
+        <ol id="mountains">
+          <li class="sign"><span>Table Mountain <small>1,085 m</small></span> <span class="time">2 h</span></li>
+          <li class="sign"><span>Mount Olympus <small>2,918 m</small></span> <span class="time">6 h</span></li>
+          <li class="sign"><span>Mount Fuji <small>3,776 m</small></span> <span class="time">6 h</span></li>
+          <li class="sign"><span>Matterhorn <small>4,478 m</small></span> <span class="time">7 h</span></li>
+          <li class="sign"><span>Mont Blanc <small>4,806 m</small></span> <span class="time">10 h</span></li>
+          <li class="sign"><span>Kilimanjaro <small>5,895 m</small></span> <span class="time">20 h</span></li>
+          <li class="sign"><span>Aconcagua <small>6,961 m</small></span> <span class="time">25 h</span></li>
+          <li class="sign"><span>Denali <small>6,190 m</small></span> <span class="time">30 h</span></li>
+          <li class="sign"><span>K2 <small>8,611 m</small></span> <span class="time">35 h</span></li>
+          <li class="sign"><span>Everest <small>8,849 m</small></span> <span class="time">40 h</span></li>
+        </ol>
+      </section>
+
+      <section class="get" aria-labelledby="get-title">
+        <div>
+          <h2 id="get-title">Start with 25 minutes.</h2>
+          <p class="cast"><a class="sign" data-download href="https://github.com/LRHCS/focus/releases/latest"><span data-download-label>Download for Windows</span></a></p>
+          <p class="version" id="version">Free, for Windows 11</p>
+          <p class="version" id="sent" role="status"></p>
+        </div>
+        <dl>
+          <div><dt>Windows will warn you</dt><dd>The installer isn’t signed, so SmartScreen stops it first. Choose <b>More info</b>, then <b>Run anyway</b>.</dd></div>
+          <div><dt>Websites need one more step</dt><dd>To block sites as well as apps, add the Chrome extension by hand. <a href="https://github.com/LRHCS/focus#readme">Read the setup guide</a></dd></div>
+          <div><dt>Your data stays on your PC</dt><dd>That changes only if you sign in to use several PCs. Then your sessions sync, including which sites were blocked.</dd></div>
+        </dl>
+      </section>
+
+      <footer>
+        <p>Terrain: <a href="https://mapterhorn.com">Mapterhorn</a>, open data from Copernicus and national surveys. The times are typical ascents; the long climbs are shortened to the climb itself.</p>
+        <p>Made by <a href="https://www.lrhcs.ch/">Rui Hua Frey</a>. <a href="https://github.com/LRHCS/focus">Source on GitHub</a></p>
+      </footer>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

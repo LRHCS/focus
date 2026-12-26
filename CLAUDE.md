@@ -6,6 +6,7 @@ Windows focus timer (Tauri v2): sessions climb real mountains in 3D, it tracks a
 - Dev: `npm run tauri dev`, run by the user in their own terminal, never you. UI only: `npm run dev` + pages in `dev/*.html` (port 1420)
 - Test: `npx vitest run`; Rust: `cargo test --quiet` in `src-tauri/`
 - Typecheck: `npx tsc --noEmit -p .`
+- Landing page (own package.json): `npm run dev` / `npm run build` in `website/` (port 1430). After changing the 3D stage or the report, redo its pictures with `website/scripts/shots.mjs`. Never put it online without the user's OK
 - Lint: none. Don't run `cargo fmt`
 - Build: `npm run tauri build -- --no-bundle` (exe only, for previews)
 - Release, only when the user says "compile": bump the version in package.json, package-lock.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml on the branch; `npm run release` (MSI + SHA256SUMS.txt); after the merge, tag `vX.Y.Z` on main and `gh release create` with both files
@@ -13,6 +14,8 @@ Windows focus timer (Tauri v2): sessions climb real mountains in 3D, it tracks a
 ## Architecture
 - `src-tauri/src/` (Rust) owns state and I/O: timer, tracker, blocker, climb events (`climb.rs`), the session shared between PCs (`live.rs`), SQLite (`db.rs`), local server for the extension, Supabase sync, updater
 - `src/` (React) is UI; pure logic lives in `src/lib/` (score, aggregate, insights, mountains, climb, live). The climber's height is never stored: `climb.ts` replays the events and focus phases
+- `src/lib/mountain-scene.ts`: terrain, light and route in three.js, shared by the app (`Mountain3D.tsx`) and the landing page
+- `website/`: the landing page (Vite, three.js, GSAP, Lenis, no React). It imports terrain and mountain data from `src/`
 - `extension/`: Chrome MV3 extension; reports tabs to the local server, shows the block page
 - `scripts/terrain.mjs` generates `src/assets/terrain/` and `src/lib/terrain-meta.json`; never hand-edit them
 

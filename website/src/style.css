@@ -1,0 +1,225 @@
+/* One family for everything: Encode Sans, a signage face with a width axis.
+   Signs are semi-condensed and bold, like the lettering on Swiss trail signs. */
+@font-face {
+  font-family: "Encode Sans";
+  src: url("@fontsource-variable/encode-sans/files/encode-sans-latin-wdth-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 75% 125%;
+  font-display: swap;
+}
+
+:root {
+  --night: #0a1730;
+  --snow: #edf2f8;
+  --ink: #17223a;
+  --sign: #ffc20e;
+  --sign-ink: #15130c;
+  --blaze: #d8261c;
+  --text: #f1f5fb;
+  --quiet: #d3deee;
+  --edge: clamp(1.25rem, 5vw, 5rem);
+  --out: cubic-bezier(0.2, 0, 0, 1);
+}
+* { box-sizing: border-box; }
+html { background: var(--night); -webkit-text-size-adjust: 100%; scroll-padding-top: 5rem; }
+body {
+  margin: 0;
+  color: var(--text);
+  font: 400 1.0625rem/1.6 "Encode Sans", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+h1, h2, p, dl, dd, ol, figure { margin: 0; padding: 0; }
+h2 { font-size: clamp(2rem, 1.1rem + 3.1vw, 4rem); font-weight: 650; font-stretch: 88%; line-height: 1.06; letter-spacing: -0.02em; text-wrap: balance; }
+p { text-wrap: pretty; }
+a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--sign); outline-offset: 4px; box-shadow: 0 0 0 4px var(--sign-ink); }
+::selection { background: var(--sign); color: var(--sign-ink); }
+.day { --text: var(--ink); --quiet: #37455f; color: var(--ink); }
+.skip { position: fixed; z-index: 9; top: 1rem; left: 1rem; padding: 0.6rem 1rem; background: var(--sign); color: var(--sign-ink); transform: translateY(-300%); }
+.skip:focus { transform: none; }
+
+/* ---------- the stage and its stills ---------- */
+#stage { position: fixed; inset: 0; width: 100%; height: 100lvh; opacity: 0; }
+.is-3d #stage { opacity: 1; transition: opacity 0.9s ease-out; }
+.still { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+.still img { width: 100%; height: 100%; object-fit: cover; object-position: 60% 50%; }
+.is-3d .still { visibility: hidden; transition: visibility 0s 0.9s; }
+
+/* ---------- signs ---------- */
+.sign {
+  --tip: 0.62em;
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.2em;
+  padding: 0.62em calc(var(--tip) + 0.95em) 0.62em 0.95em;
+  color: var(--sign-ink);
+  background: linear-gradient(to left, var(--blaze) 0 calc(var(--tip) * 0.8), #fff 0 calc(var(--tip) * 1.35), var(--sign) 0);
+  clip-path: polygon(0 0, calc(100% - var(--tip)) 0, 100% 50%, calc(100% - var(--tip)) 100%, 0 100%);
+  font-weight: 680;
+  font-stretch: 88%;
+  line-height: 1.15;
+  text-decoration: none;
+}
+.sign small { font-size: 0.68em; font-weight: 500; font-stretch: 100%; margin-inline-start: 0.35em; white-space: nowrap; }
+.sign .time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+a.sign { --tip: 0.95em; font-size: 1.1875rem; min-height: 3.25rem; align-items: center; transition: background-color 0.15s ease-out, scale 0.15s ease-out, translate 0.35s var(--out); }
+a.sign.small { font-size: 0.9375rem; min-height: 2.75rem; padding-block: 0.4em; }
+@media (hover: hover) { a.sign:hover { translate: 6px 0; } }
+a.sign:active { scale: 0.96; }
+/* The arrow shape would cut the focus ring off. */
+a.sign:focus-visible { clip-path: none; }
+
+.post { position: relative; width: fit-content; max-width: 100%; margin-inline-start: 0; }
+.post::before { content: ""; position: absolute; left: 1.4rem; top: -0.7rem; bottom: 0.6rem; width: 0.55rem; background: linear-gradient(90deg, #5d6673, #c9d1db 40%, #737d8b); border-radius: 2px 2px 0 0; }
+.post .sign { transform-origin: 1.6rem 50%; }
+.place { font-size: 1.1875rem; margin-bottom: 1.6rem; }
+
+/* ---------- top bar and height ---------- */
+.bar { position: fixed; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: max(1rem, env(safe-area-inset-top)) var(--edge) 0; pointer-events: none; transition: color 0.3s ease-out; }
+.bar > * { pointer-events: auto; }
+.logo { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-size: 1.1875rem; font-weight: 680; text-decoration: none; }
+.bar .sign { opacity: 0; visibility: hidden; transition: opacity 0.2s ease-out, visibility 0.2s, translate 0.35s var(--out), scale 0.15s ease-out; }
+.past-hero .bar .sign { opacity: 1; visibility: visible; }
+.is-day .bar { color: var(--ink); }
+/* Down here the page has its own download sign. */
+.in-valley .bar { visibility: hidden; }
+.in-valley .bar .sign { opacity: 0; visibility: hidden; }
+
+.hud { display: none; position: fixed; z-index: 4; right: var(--edge); bottom: 2rem; width: 13.5rem; transition: opacity 0.3s ease-out; }
+.is-3d .hud { display: block; }
+.at-summit .hud { opacity: 0; }
+.hud-now { display: flex; align-items: baseline; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.hud strong { font-size: 1.5rem; font-weight: 650; font-stretch: 88%; letter-spacing: -0.01em; }
+.hud span { font-size: 0.8125rem; color: var(--quiet); }
+.hud svg { display: block; width: 100%; height: 3rem; margin-top: 0.4rem; overflow: visible; }
+#ridge { fill: rgb(255 255 255 / 0.16); }
+#done { fill: var(--sign); }
+#here { position: absolute; left: 0; bottom: 0; width: 0.7rem; height: 0.7rem; margin: 0 0 -0.35rem -0.35rem; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px var(--night); }
+
+/* ---------- the climb ---------- */
+main, .valley { overflow-x: clip; }
+main section { position: relative; min-height: 100svh; padding: 6.5rem var(--edge); display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+.pane { position: relative; isolation: isolate; width: min(34rem, 100%); }
+.pane.right { justify-self: end; }
+.pane.wide { width: 100%; display: grid; grid-template-columns: minmax(0, 27rem) minmax(0, 46rem); justify-content: space-between; align-items: center; gap: clamp(2rem, 5vw, 5rem); }
+.pane h2 + p { margin-top: 1.25rem; max-width: 33rem; font-size: 1.125rem; color: var(--quiet); }
+/* A soft shade behind text on the scene, so it reads whatever is behind it. */
+main section:not(.day) .pane::before {
+  content: ""; position: absolute; z-index: -1; inset: -20vh auto -20vh calc(var(--edge) * -1); width: 72vw; pointer-events: none;
+  background: linear-gradient(90deg, rgb(6 13 30 / 0.7), rgb(6 13 30 / 0.52) 45%, rgb(6 13 30 / 0.18) 75%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+}
+main section:not(.day) .pane.right::before { inset-inline: auto calc(var(--edge) * -1); background: linear-gradient(-90deg, rgb(6 13 30 / 0.72), rgb(6 13 30 / 0.55) 50%, rgb(6 13 30 / 0.18) 78%, transparent); }
+
+.hero { overflow: clip; align-items: end !important; padding-bottom: clamp(3rem, 9vh, 6rem) !important; }
+.hero .pane { width: 100%; }
+.huge { font-size: clamp(2.6rem, 8.2vw, 9rem); font-weight: 720; letter-spacing: -0.03em; line-height: 1; gap: 0.55em; padding-block: 0.3em 0.34em; }
+.hero .post { margin-bottom: 2.4rem; }
+.hero .post::before { left: clamp(1.6rem, 4vw, 3.4rem); width: clamp(0.6rem, 1.2vw, 1.1rem); top: clamp(-3.5rem, -5vh, -1.5rem); bottom: -100vh; }
+.hero .copy { position: relative; margin-inline-start: clamp(3.4rem, 8vw, 7.5rem); max-width: 40rem; }
+.lead { font-size: clamp(1.125rem, 0.95rem + 0.6vw, 1.4375rem); line-height: 1.5; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; margin-top: 1.9rem; }
+.plain { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 600; }
+
+.browser { margin-top: 2.2rem; width: min(33rem, 100%); overflow: hidden; border-radius: 8px; background: #0b0f17; color: #e6edf7; box-shadow: 0 30px 70px rgb(2 6 16 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.12); }
+.tabs { display: flex; align-items: center; gap: 0.9rem; padding: 0.55rem 0.7rem; background: #232a37; font-size: 0.8125rem; }
+.tabs b { padding: 0.25rem 0.8rem; border-radius: 5px; background: #394355; font-weight: 500; }
+.tabs i { font-style: normal; color: #a9b5c8; }
+.blocked { padding: 1.6rem 1.8rem 1.8rem; font-size: 0.9375rem; color: #a3afc2; }
+.blocked .t { font-size: 1.75rem; font-weight: 620; line-height: 1.15; letter-spacing: -0.02em; color: #e6edf7; margin-bottom: 0.9rem; }
+.blocked .t span { color: #98a4b8; }
+.blocked code { font: 0.875rem ui-monospace, Consolas, monospace; color: #e6edf7; }
+.slip { color: #ff7d6f; font-weight: 550; margin-top: 0.35rem; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.7rem; margin-top: 1.2rem; font-size: 0.875rem; }
+.buttons > * { padding: 0.5rem 1rem; border-radius: 3px; font-style: normal; font-weight: 550; }
+.buttons b { background: #c6f432; color: #0b0f17; }
+.buttons i { border: 1px solid rgb(148 163 184 / 0.35); color: #8b97ab; }
+
+.shot img { display: block; width: 100%; height: auto; border-radius: 6px; box-shadow: 0 30px 80px rgb(2 6 16 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.14); }
+.shot figcaption { margin-top: 0.8rem; font-size: 0.875rem; color: var(--quiet); }
+
+.pcs { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 2.2rem; }
+.pcs[hidden] { display: none; }
+.mini { flex: 1 1 12.5rem; max-width: 16rem; padding: 0.85rem 0.9rem 0.9rem; border-radius: 6px; background: #0b0f17; color: #e6edf7; border-top: 3px solid #c6f432; box-shadow: 0 24px 50px rgb(2 6 16 / 0.5); transition: border-color 0.15s ease-out; }
+.mini p { display: flex; align-items: center; gap: 0.45rem; font-size: 0.8125rem; }
+.mini p i { width: 0.4rem; height: 0.4rem; border-radius: 50%; background: #c6f432; }
+.mini p b { font-weight: 600; color: #c6f432; }
+.mini p span { margin-inline-start: auto; color: #a3afc2; }
+.mini time { display: block; margin: 0.6rem 0 0.7rem; text-align: center; font: 500 2.6rem/1 ui-monospace, "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+.mini button { width: 100%; min-height: 2.75rem; border: 1px solid rgb(148 163 184 / 0.4); border-radius: 3px; background: none; color: inherit; font: 550 0.9375rem/1 inherit; font-family: inherit; cursor: pointer; transition: background-color 0.15s ease-out, scale 0.15s ease-out; }
+.mini button:hover { background: rgb(148 163 184 / 0.14); }
+.mini button:active { scale: 0.96; }
+.is-paused .mini { border-color: #8b97ab; }
+.is-paused .mini p b { color: #b6c1d2; }
+.is-paused .mini p i { background: #8b97ab; }
+
+#summit { align-items: start; padding-top: 9rem; }
+.top { font-size: clamp(2.4rem, 1rem + 5vw, 6rem); max-width: 12ch; }
+
+/* ---------- down in the valley ---------- */
+.valley { position: relative; z-index: 3; background: var(--snow); padding: 4rem var(--edge) 2.5rem; }
+.is-3d .valley { margin-top: 30vh; }
+/* The sea of fog the page sinks into. */
+.valley::before { content: ""; position: absolute; inset: auto 0 100%; height: 45vh; background: linear-gradient(to top, var(--snow), rgb(237 242 248 / 0.75) 30%, rgb(237 242 248 / 0.25) 65%, transparent); pointer-events: none; }
+.mountains { display: grid; grid-template-columns: minmax(0, 27rem) minmax(0, 1fr); gap: 3rem clamp(2rem, 6vw, 7rem); align-items: start; }
+.mountains h2 { position: sticky; top: 4rem; }
+/* A thin shadow, so the white of the tips shows on the snow. */
+#mountains, .cast { filter: drop-shadow(0 1px 1.5px rgb(23 34 58 / 0.45)); }
+#mountains { position: relative; list-style: none; padding: 1.2rem 0 2rem; display: grid; gap: 0.55rem; }
+#mountains::before { content: ""; position: absolute; left: 2.2rem; top: 0; bottom: 0; width: 0.8rem; background: linear-gradient(90deg, #6d7683, #c5ccd6 40%, #7d8694); border-radius: 2px 2px 0 0; }
+/* Each sign is as long as the climb: 2 h to 40 h. */
+#mountains li { font-size: clamp(1.125rem, 0.9rem + 0.9vw, 1.625rem); width: calc(58% + 42% * var(--long, 0.5)); transform-origin: 2.6rem 50%; }
+
+.get { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 34rem); gap: 3rem clamp(2rem, 8vw, 9rem); margin-top: clamp(5rem, 14vh, 9rem); align-items: start; }
+.get h2 { margin-bottom: 2rem; }
+.get a.sign { font-size: 1.5rem; min-height: 4rem; }
+.version { margin-top: 0.9rem; font-size: 0.9375rem; color: var(--quiet); }
+.version:empty { display: none; }
+dl { display: grid; gap: 1.7rem; }
+dt { font-weight: 680; font-size: 1.125rem; }
+dd { margin-top: 0.25rem; color: var(--quiet); max-width: 34rem; }
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem 3rem; margin-top: clamp(4rem, 12vh, 8rem); font-size: 0.875rem; color: var(--quiet); }
+footer p { max-width: 44rem; }
+
+/* With the stage running, the text of a stage stays while the climb goes on. */
+@media (min-width: 60rem) and (min-height: 43rem) {
+  .is-3d main section { min-height: 190vh; align-items: start; padding-block: 0; }
+  .is-3d main .hero { min-height: 130vh; padding-bottom: 0 !important; align-items: start !important; }
+  .is-3d main .tall { min-height: 250vh; }
+  .is-3d main .pane { position: sticky; top: 0; min-height: 100vh; align-content: center; display: grid; padding-block: 5.5rem 3rem; }
+  .is-3d main .hero .pane { align-content: end; padding-bottom: clamp(2.5rem, 8vh, 5rem); }
+  .is-3d #summit .pane { align-content: start; padding-top: 8rem; }
+  .is-3d main .pane.wide { align-content: center; }
+}
+@media (max-width: 59.99rem) {
+  .pane, .pane.right { justify-self: start; }
+  .pane.wide, .mountains, .get { grid-template-columns: minmax(0, 1fr); }
+  .mountains h2 { position: static; }
+  main section { align-items: end; padding-bottom: 4rem; }
+  .is-3d main section { min-height: 135svh; }
+  .is-3d main .hero { min-height: 100svh; }
+  main section:not(.day) .pane::before, main section:not(.day) .pane.right::before { inset: -5rem calc(var(--edge) * -1) -5rem; width: auto; mask-image: none; background: linear-gradient(transparent, rgb(6 13 30 / 0.84) 5rem calc(100% - 5rem), transparent); }
+  .hero .copy { margin-inline-start: 0; }
+  .hero .post::before { bottom: -0.9rem; }
+  .huge { display: flex; width: 100%; font-size: clamp(1.6rem, 9.2vw, 6rem); padding-inline-start: 0.5em; }
+  .hero .post { width: 100%; }
+  /* Text scrolls up to the top edge here, so only the height stays, on its own ground. */
+  .bar { position: absolute; }
+  .hud { top: max(0.75rem, env(safe-area-inset-top)); bottom: auto; right: var(--edge); width: auto; padding: 0.35rem 0.8rem; border-radius: 4px; background: rgb(6 13 30 / 0.94); }
+  html:not(.past-hero) .hud { opacity: 0; }
+  .bar .sign { display: none; }
+  .shot img { aspect-ratio: 1; object-fit: cover; object-position: left top; }
+  .mini { flex-basis: 9.5rem; }
+  .mini time { font-size: 2.1rem; }
+  .hud svg, .hud i { display: none; }
+  .hud-now { gap: 0.7rem; }
+  #mountains li { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { transition: none !important; }
+}
