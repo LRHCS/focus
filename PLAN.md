@@ -1,6 +1,6 @@
 # Focus — Plan
 
-Status (2026-12-24): 1.6.0 contains milestones 1–11 as changed below, 14–17, and the longer rest. Shared focus syncs between two real PCs; its window fixes (1.5.1) and the longer rest still need your test. No milestone is in progress.
+Status (2026-12-26): 1.6.0 contains milestones 1–11 as changed below, 14–17, and the longer rest. Shared focus syncs between two real PCs; its window fixes (1.5.1) and the longer rest still need your test. Milestone 18 (landing page, §12) is built and waiting for your review; it is not online yet.
 
 ---
 
@@ -296,7 +296,7 @@ M15, then M16, then M17, one branch and PR each. /release-review runs on M16 and
 
 ## 12. Landing page (milestone 18)
 
-Status: design proposed 2026-12-26, waiting for approval.
+Status: design approved and page built 2026-12-26. Still open: its address, and going online.
 
 | Topic | Decision |
 |---|---|
