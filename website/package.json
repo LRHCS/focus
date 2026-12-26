@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:lrhcs": "tsc --noEmit && vite build --base=/focus/",
     "preview": "vite preview"
   },
   "dependencies": {

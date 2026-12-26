@@ -296,7 +296,7 @@ M15, then M16, then M17, one branch and PR each. /release-review runs on M16 and
 
 ## 12. Landing page (milestone 18)
 
-Status: design approved and page built 2026-12-26. Still open: its address, and going online.
+Status: design approved and page built 2026-12-26. Address (decided 2026-12-26): `lrhcs.ch/[language]/project/focus`, on Rui's personal site, in English for every language. The build is copied to `public/focus/` there; it goes online when that change is merged.
 
 | Topic | Decision |
 |---|---|

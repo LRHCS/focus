@@ -140,7 +140,7 @@ Google, GitHub and Notion sign-in open your browser; it comes back to the app's 
 
 ## Landing page
 
-`website/` is a page of its own: scrolling climbs the Matterhorn from night to sunrise. `npm install`, then `npm run dev` or `npm run build` in that folder. It uses the app's terrain and mountain data. Without WebGL or JavaScript, or with reduced motion, it shows still pictures (`public/stills`). `scripts/shots.mjs` makes those and the report picture with the installed Chrome.
+`website/` is a page of its own: scrolling climbs the Matterhorn from night to sunrise. `npm install`, then `npm run dev` or `npm run build` in that folder. It uses the app's terrain and mountain data. It's online at [lrhcs.ch/en/project/focus](https://www.lrhcs.ch/en/project/focus): `npm run build:lrhcs`, then copy `dist/` over `public/focus/` in the lrhcs.ch repository and push that. Without WebGL or JavaScript, or with reduced motion, it shows still pictures (`public/stills`). `scripts/shots.mjs` makes those and the report picture with the installed Chrome.
 
 ## Expedition terrain
 

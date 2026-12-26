@@ -1,6 +1,7 @@
 // Pictures for the page, taken with the installed Chrome:
 //   node scripts/shots.mjs report    the app's session report (needs `npm run dev` in the app folder)
 //   node scripts/shots.mjs stills    the stage without text, for visitors without the 3D (needs `npm run dev` here)
+//   node scripts/shots.mjs og        the picture shown when the page is shared (needs `npm run dev` here)
 //   node scripts/shots.mjs look DIR [WIDTHxHEIGHT]    every stage as visitors see it, to check it
 import { mkdirSync } from "node:fs";
 import puppeteer from "puppeteer-core";
@@ -26,13 +27,19 @@ if (what === "report") {
   await page.screenshot({ path: "public/shots/report.webp", type: "webp", quality: 82 });
 } else {
   const phone = width < 700;
-  await page.setViewport({ width, height, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone });
+  await page.setViewport({ ...(what === "og" ? { width: 1200, height: 630 } : { width, height }), deviceScaleFactor: 1, isMobile: phone, hasTouch: phone });
   await page.goto("http://localhost:1430/", { waitUntil: "load" });
   await page.waitForSelector("html[data-ready]", { timeout: 60_000 });
   await wait(3000);
   if (what === "stills") {
     mkdirSync("public/stills", { recursive: true });
     await page.addStyleTag({ content: "main .pane, .bar, .hud, .valley { visibility: hidden !important; } .valley::before { visibility: hidden !important; }" });
+  }
+  if (what === "og") {
+    await page.addStyleTag({ content: ".hud { visibility: hidden; }" });
+    await page.screenshot({ path: "public/og.jpg", type: "jpeg", quality: 84 });
+    await browser.close();
+    process.exit();
   }
   const tops = await page.evaluate(() => [...document.querySelectorAll("[data-shot]")].map((s) => [s.offsetTop, Math.max(0, s.offsetHeight - innerHeight)]));
   const go = async (y) => {

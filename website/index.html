@@ -8,8 +8,13 @@
     <meta property="og:title" content="The Matterhorn is 7 hours of focus away" />
     <meta property="og:description" content="A free focus timer for Windows 11 that turns study time into real climbs." />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://www.lrhcs.ch/en/project/focus" />
+    <meta property="og:image" content="https://www.lrhcs.ch/focus/og.jpg" />
+    <meta property="og:image:alt" content="A yellow hiking sign, Matterhorn 7 h, in front of the mountain at night." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://www.lrhcs.ch/en/project/focus" />
     <meta name="theme-color" content="#0a1730" />
-    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
@@ -17,7 +22,7 @@
     <canvas id="stage" aria-hidden="true"></canvas>
 
     <header class="bar">
-      <a class="logo" href="#top"><img src="./icon.svg" alt="" width="26" height="26" />Focus</a>
+      <a class="logo" href="#top"><img src="/icon.svg" alt="" width="26" height="26" />Focus</a>
       <a class="sign small" data-download href="https://github.com/LRHCS/focus/releases/latest"><span data-download-short>Download</span></a>
     </header>
 
@@ -29,7 +34,7 @@
 
     <main id="main">
       <section id="top" class="hero" data-shot="0">
-        <picture class="still"><img src="./stills/1.webp" alt="" fetchpriority="high" /></picture>
+        <picture class="still"><img src="/stills/1.webp" alt="" fetchpriority="high" /></picture>
         <div class="pane">
           <div class="post">
             <h1 class="sign huge"><span>Matterhorn</span> <span class="time">7 h</span></h1>
@@ -45,7 +50,7 @@
       </section>
 
       <section id="climb" data-shot="1">
-        <picture class="still"><img src="./stills/2.webp" alt="" loading="lazy" /></picture>
+        <picture class="still"><img src="/stills/2.webp" alt="" loading="lazy" /></picture>
         <div class="pane right">
           <div class="post"><p class="sign place"><span>Schwarzsee <small>2,583 m</small></span> <span class="time">0 h</span></p></div>
           <h2>25 minutes of focus, 113 metres up.</h2>
@@ -54,7 +59,7 @@
       </section>
 
       <section id="fall" class="tall" data-shot="2">
-        <picture class="still"><img src="./stills/3.webp" alt="" loading="lazy" /></picture>
+        <picture class="still"><img src="/stills/3.webp" alt="" loading="lazy" /></picture>
         <div class="pane">
           <h2>Open a distraction, fall 120 metres.</h2>
           <p>While you focus, only the apps and sites on your list open. Anything else gets this page, and your climber loses about 27 minutes of work.</p>
@@ -71,7 +76,7 @@
       </section>
 
       <section id="rest" data-shot="3">
-        <picture class="still"><img src="./stills/4.webp" alt="" loading="lazy" /></picture>
+        <picture class="still"><img src="/stills/4.webp" alt="" loading="lazy" /></picture>
         <div class="pane wide">
           <div>
             <div class="post"><p class="sign place"><span>Hörnli Hut <small>3,260 m</small></span> <span class="time">2 h 30</span></p></div>
@@ -79,14 +84,14 @@
             <p>Every stage ends with a rest, and after 100 minutes of focus you get a longer one. End the session and the report shows your focus score, your longest stretch and where the time went.</p>
           </div>
           <figure class="shot">
-            <img src="./shots/report.webp" width="1600" height="1130" alt="A session report in Focus: the focus score, the longest stretch and a timeline of the stages." loading="lazy" />
+            <img src="/shots/report.webp" width="1600" height="1130" alt="A session report in Focus: the focus score, the longest stretch and a timeline of the stages." loading="lazy" />
             <figcaption>A session report, with sample data</figcaption>
           </figure>
         </div>
       </section>
 
       <section id="rope" data-shot="4">
-        <picture class="still"><img src="./stills/5.webp" alt="" loading="lazy" /></picture>
+        <picture class="still"><img src="/stills/5.webp" alt="" loading="lazy" /></picture>
         <div class="pane right">
           <div class="post"><p class="sign place"><span>Solvay Hut <small>4,003 m</small></span> <span class="time">5 h 15</span></p></div>
           <h2>Two PCs, one rope.</h2>
@@ -99,7 +104,7 @@
       </section>
 
       <section id="summit" class="day" data-shot="5">
-        <picture class="still"><img src="./stills/6.webp" alt="" loading="lazy" /></picture>
+        <picture class="still"><img src="/stills/6.webp" alt="" loading="lazy" /></picture>
         <div class="pane">
           <h2 class="top">The summit. Nine more to go.</h2>
         </div>
@@ -139,7 +144,7 @@
 
       <footer>
         <p>Terrain: <a href="https://mapterhorn.com">Mapterhorn</a>, open data from Copernicus and national surveys. The times are typical ascents; the long climbs are shortened to the climb itself.</p>
-        <p><a href="https://github.com/LRHCS/focus">Source on GitHub</a></p>
+        <p>Made by <a href="https://www.lrhcs.ch/">Rui Hua Frey</a>. <a href="https://github.com/LRHCS/focus">Source on GitHub</a></p>
       </footer>
     </div>
     <script type="module" src="./src/main.ts"></script>
